@@ -63,6 +63,22 @@ fun CameraScreen() {
 
 CameraPermissionInterceptor automatically handles the camera permission flow and displays the corresponding content based on the current state.
 
+#### Platform Permission Request
+Add permissions to the Android `AndroidManifest.xml` file
+
+```xml
+<uses-permission android:name="android.permission.CAMERA" />
+<uses-feature android:name="android.hardware.camera" android:required="false" />
+<uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+```
+
+Add permissions to the IOS `info.plist` file
+
+```plist
+<key>NSCameraUsageDescription</key>
+<string>Camera required for taking photos/scanning codes</string>
+```
+
 ## Project Status
 
 <text>Work in Progress (WIP)</text>
