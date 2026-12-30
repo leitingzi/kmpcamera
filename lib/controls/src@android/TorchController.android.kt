@@ -104,7 +104,7 @@ internal actual fun rememberPlatformTorchController(
     val controller = remember(context) { TorchController(context, intent) }
 
     LaunchedEffect(previewController, controller) {
-        previewController.cameras.collect { camera ->
+        previewController.camera.collect { camera ->
             controller.attach(camera)
         }
     }

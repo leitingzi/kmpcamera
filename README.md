@@ -126,7 +126,7 @@ Add permissions to the Android `AndroidManifest.xml` file
 
 Add permissions to the IOS `info.plist` file
 
-```
+```xml
 <key>NSCameraUsageDescription</key>
 <string>Camera required for taking photos/scanning codes</string>
 ```

@@ -13,7 +13,6 @@ import kotlin.coroutines.resume
 
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
 actual class CameraPreviewController {
-
     private var activeVideo: HTMLVideoElement? = null
     private var activeStream: MediaStream? = null
 

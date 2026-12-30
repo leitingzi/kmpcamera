@@ -3,9 +3,6 @@ package org.example.kmpcamera.ui
 import CameraPermissionInterceptor
 import CameraPreviewScreen
 import TorchState
-import rememberCameraPreviewScope
-import rememberTorchController
-import toggle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Button
@@ -18,6 +15,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import rememberCameraPreviewScope
+import rememberTorchController
+import toggle
+import types.CameraLens
 import types.CameraStartConfig
 
 @Composable
@@ -33,9 +34,15 @@ fun CameraScreen() {
 
 @Composable
 fun CameraPreview() {
-    val camera = rememberCameraPreviewScope(
-        startConfig = remember { CameraStartConfig(previewFps = IntRange(15, 24)) }
-    )
+    val startConfig = remember {
+        CameraStartConfig(
+            lens = CameraLens.BACK,
+            previewFps = IntRange(15, 24),
+        )
+    }
+    val camera = rememberCameraPreviewScope(startConfig = startConfig)
+    val cameraState by camera.state.collectAsStateWithLifecycle()
+
     val torchController = rememberTorchController(camera.controller)
     val torchState by torchController.state.collectAsStateWithLifecycle()
 
@@ -53,11 +60,8 @@ fun CameraPreview() {
                     .background(MaterialTheme.colorScheme.surface)
                     .padding(16.dp)
             ) {
-
-                val state by camera.state.collectAsStateWithLifecycle()
-
                 Text(
-                    text = "Camera State: $state",
+                    text = "Camera State: $cameraState",
                     style = MaterialTheme.typography.bodyLarge
                 )
 
@@ -66,15 +70,11 @@ fun CameraPreview() {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Button(
-                        onClick = { camera.start() }
-                    ) {
+                    Button(onClick = camera::start) {
                         Text("Start Camera")
                     }
 
-                    Button(
-                        onClick = { camera.stop() }
-                    ) {
+                    Button(onClick = camera::stop) {
                         Text("Close Camera")
                     }
                 }
@@ -82,7 +82,7 @@ fun CameraPreview() {
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Button(
-                    onClick = { torchController.toggle() },
+                    onClick = torchController::toggle,
                     enabled = torchState != TorchState.Unavailable
                 ) {
                     Text("Torch: $torchState")

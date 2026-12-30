@@ -14,10 +14,9 @@ actual class CameraPreviewController {
 
     internal val sessions = MutableStateFlow<AVCaptureSession?>(null)
 
-    private val mutableDevices = MutableStateFlow<AVCaptureDevice?>(null)
-
     /** Bound device, exposed so control modules (e.g. //lib/controls) can drive the torch. */
-    val devices: StateFlow<AVCaptureDevice?> = mutableDevices
+    val devices: StateFlow<AVCaptureDevice?>
+        field = MutableStateFlow<AVCaptureDevice?>(null)
 
     private var currentSession: AVCaptureSession? = null
 
@@ -64,14 +63,14 @@ actual class CameraPreviewController {
 
         currentSession = session
         sessions.value = session
-        mutableDevices.value = device
+        devices.value = device
     }
 
     actual fun stop() {
         val session = currentSession ?: return
         currentSession = null
         sessions.value = null
-        mutableDevices.value = null
+        devices.value = null
         session.stopRunning()
         session.inputs.filterIsInstance<AVCaptureInput>().forEach { session.removeInput(it) }
     }
