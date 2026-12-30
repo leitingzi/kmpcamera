@@ -1,11 +1,13 @@
 @file:OptIn(ExperimentalWasmJsInterop::class)
 
-package org.example.kmpcamera
-
 object CameraPermissionHandler {
 
     fun isSupported(): Boolean {
         return isCameraSupported()
+    }
+
+    fun hasPermission(): Boolean? {
+        return hasCameraPermission()
     }
 
     fun requestPermission(onResult: (Boolean) -> Unit) {
@@ -25,7 +27,29 @@ private fun isCameraSupported(): Boolean = js(
     "!!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)"
 )
 
-fun requestCameraAccess(
+@Suppress("RedundantNullableReturnType")
+private fun hasCameraPermission(): Boolean? = js(
+    """
+        (async () => {
+            if (!navigator.permissions ||
+                typeof navigator.permissions.query !== 'function') {
+                return null;
+            }
+
+            try {
+                const result = await navigator.permissions.query({
+                    name: 'camera'
+                });
+
+                return result.state === 'granted';
+            } catch (error) {
+                return null;
+            }
+        })()
+    """
+)
+
+private fun requestCameraAccess(
     onGranted: () -> Unit,
     onDenied: (String) -> Unit
 ): Unit = js(

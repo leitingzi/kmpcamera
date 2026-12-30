@@ -1,3 +1,13 @@
 product:
   type: kmp/lib
   platforms: [ android, iosArm64, iosSimulatorArm64, jvm, wasmJs ]
+  
+dependencies:
+  - $compose.runtime
+  - $compose.foundation
+
+dependencies@android: 
+  - $libs.androidx.activity.compose
+
+settings:
+  compose: enabled
