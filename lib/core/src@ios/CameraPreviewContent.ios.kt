@@ -1,21 +1,18 @@
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
-fun CameraPreviewScreen(
-    viewModel: CameraPreviewViewModel,
-    modifier: Modifier = Modifier
-) {
-    val session by viewModel.sessions.collectAsStateWithLifecycle()
+actual fun rememberCameraPreviewController(): CameraPreviewController =
+    remember { CameraPreviewController() }
 
-    LaunchedEffect(Unit) {
-        viewModel.bind()
-    }
+@Composable
+actual fun CameraPreviewContent(controller: CameraPreviewController, modifier: Modifier) {
+    val session by controller.sessions.collectAsStateWithLifecycle()
 
     UIKitView(
         factory = { CameraPreviewUIView(session) },

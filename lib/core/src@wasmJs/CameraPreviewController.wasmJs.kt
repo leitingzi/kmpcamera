@@ -1,13 +1,5 @@
-@file:OptIn(ExperimentalWasmJsInterop::class)
-
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import kotlinx.browser.window
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.await
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.w3c.dom.HTMLVideoElement
 import org.w3c.dom.mediacapture.ConstrainDOMStringParameters
@@ -15,35 +7,34 @@ import org.w3c.dom.mediacapture.MediaStream
 import org.w3c.dom.mediacapture.MediaStreamConstraints
 import org.w3c.dom.mediacapture.MediaTrackConstraints
 import kotlin.coroutines.resume
-import kotlin.js.ExperimentalWasmJsInterop
-import kotlin.js.toJsBoolean
-import kotlin.js.toJsString
 
-class CameraPreviewViewModel : ViewModel() {
+@OptIn(ExperimentalWasmJsInterop::class)
+@Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
+actual class CameraPreviewController {
 
     private var activeVideo: HTMLVideoElement? = null
-    private var bindJob: Job? = null
+    private var activeStream: MediaStream? = null
 
     fun attach(video: HTMLVideoElement) {
-        if (activeVideo === video && bindJob?.isActive == true) return
-        release()
+        if (activeVideo === video) return
         activeVideo = video
-        bindJob = viewModelScope.launch {
-            bind(video)
-        }
+        activeStream?.let { bindVideo(video, it) }
     }
 
     fun release() {
-        bindJob?.cancel()
-        bindJob = null
         activeVideo?.let(::stopPreview)
         activeVideo = null
     }
 
-    private suspend fun bind(video: HTMLVideoElement) {
+
+    actual suspend fun start(lens: CameraLens) {
+        val facing = when (lens) {
+            CameraLens.BACK -> "environment"
+            CameraLens.FRONT -> "user"
+        }
         val constraints = MediaStreamConstraints(
             video = MediaTrackConstraints(
-                facingMode = ConstrainDOMStringParameters(ideal = "environment".toJsString())
+                facingMode = ConstrainDOMStringParameters(ideal = facing.toJsString())
             ),
             audio = false.toJsBoolean(),
         )
@@ -54,22 +45,16 @@ class CameraPreviewViewModel : ViewModel() {
             throw e
         } catch (_: Throwable) {
             null
-        } ?: return
+        } ?: throw IllegalStateException("Camera permission denied or unavailable")
 
-        try {
-            video.srcObject = stream
-            video.autoplay = true
-            video.muted = true
-            video.playsInline = true
-            try {
-                video.play().await<Nothing?>()
-            } catch (_: Throwable) {
-                // Ignore autoplay rejection and keep the stream until preview is released.
-            }
-            awaitCancellation()
-        } finally {
-            stopPreview(video)
-        }
+        activeStream = stream
+        activeVideo?.let { bindVideo(it, stream) }
+    }
+
+    actual fun stop() {
+        activeStream?.let(::stopStream)
+        activeStream = null
+        activeVideo?.let(::stopPreview)
     }
 
     private suspend fun requestStream(constraints: MediaStreamConstraints): MediaStream? =
@@ -87,6 +72,14 @@ class CameraPreviewViewModel : ViewModel() {
                 },
             )
         }
+
+    private fun bindVideo(video: HTMLVideoElement, stream: MediaStream) {
+        video.srcObject = stream
+        video.autoplay = true
+        video.muted = true
+        video.playsInline = true
+        video.play()
+    }
 
     private fun stopPreview(video: HTMLVideoElement) {
         (video.srcObject as? MediaStream)?.let(::stopStream)

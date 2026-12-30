@@ -1,0 +1,55 @@
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
+import platform.AVFoundation.*
+
+@OptIn(ExperimentalForeignApi::class)
+@Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
+actual class CameraPreviewController {
+
+    internal val sessions = MutableStateFlow<AVCaptureSession?>(null)
+    private var currentSession: AVCaptureSession? = null
+
+    actual suspend fun start(lens: CameraLens) = withContext(Dispatchers.Default) {
+        val position = when (lens) {
+            CameraLens.BACK -> AVCaptureDevicePositionBack
+            CameraLens.FRONT -> AVCaptureDevicePositionFront
+        }
+
+        val discovery = AVCaptureDeviceDiscoverySession.discoverySessionWithDeviceTypes(
+            deviceTypes = listOf(AVCaptureDeviceTypeBuiltInWideAngleCamera),
+            mediaType = AVMediaTypeVideo,
+            position = position,
+        )
+
+        val device = discovery.devices.filterIsInstance<AVCaptureDevice>().firstOrNull()
+            ?: AVCaptureDevice.defaultDeviceWithMediaType(AVMediaTypeVideo)
+            ?: throw IllegalStateException("No camera device available")
+
+        val input = AVCaptureDeviceInput(device, error = null)
+
+        val session = AVCaptureSession().apply {
+            beginConfiguration()
+
+            if (canAddInput(input)) {
+                addInput(input)
+                sessionPreset = AVCaptureSessionPresetHigh
+            }
+
+            commitConfiguration()
+            startRunning()
+        }
+
+        currentSession = session
+        sessions.value = session
+    }
+
+    actual fun stop() {
+        val session = currentSession ?: return
+        currentSession = null
+        sessions.value = null
+        session.stopRunning()
+        session.inputs.filterIsInstance<AVCaptureInput>().forEach { session.removeInput(it) }
+    }
+}

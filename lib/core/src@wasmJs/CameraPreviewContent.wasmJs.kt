@@ -1,15 +1,17 @@
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.HtmlElementView
 import kotlinx.browser.document
 import org.w3c.dom.HTMLVideoElement
 
 @Composable
-fun CameraPreviewScreen(
-    viewModel: CameraPreviewViewModel,
-    modifier: Modifier = Modifier
-) {
+actual fun rememberCameraPreviewController(): CameraPreviewController =
+    remember { CameraPreviewController() }
+
+@Composable
+actual fun CameraPreviewContent(controller: CameraPreviewController, modifier: Modifier) {
     HtmlElementView(
         factory = {
             (document.createElement("video") as HTMLVideoElement).apply {
@@ -20,7 +22,7 @@ fun CameraPreviewScreen(
             }
         },
         modifier = modifier.fillMaxSize(),
-        update = { video -> viewModel.attach(video) },
-        onRelease = { viewModel.release() },
+        update = { video -> controller.attach(video) },
+        onRelease = { controller.release() },
     )
 }
