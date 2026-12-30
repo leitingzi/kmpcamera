@@ -8,6 +8,7 @@ import org.w3c.dom.mediacapture.MediaStream
 import org.w3c.dom.mediacapture.MediaStreamConstraints
 import types.CameraLens
 import types.CameraStartConfig
+import types.PreviewResolution
 import kotlin.coroutines.resume
 
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
@@ -96,8 +97,19 @@ actual class CameraPreviewController {
     }
 }
 
-@JsFun("(facing, fps) => ({ video: { facingMode: { ideal: facing }, frameRate: { ideal: fps, max: fps }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false })")
-private external fun cameraConstraints(facing: String, fps: Int): MediaStreamConstraints
+private fun cameraConstraints(
+    facing: String,
+    fps: Int,
+    resolution: PreviewResolution = PreviewResolution.RECOMMENDED,
+): MediaStreamConstraints = cameraConstraintsJs(facing, fps, resolution.width, resolution.height)
+
+@JsFun("(facing, fps, width, height) => ({ video: { facingMode: { ideal: facing }, frameRate: { ideal: fps, max: fps }, ...(width && height ? { width: { ideal: width }, height: { ideal: height } } : {}) }, audio: false })")
+private external fun cameraConstraintsJs(
+    facing: String,
+    fps: Int,
+    width: Int?,
+    height: Int?,
+): MediaStreamConstraints
 
 @JsFun("(video) => { const result = video.play(); if (result && typeof result.catch === 'function') result.catch(() => {}); }")
 private external fun playVideo(video: HTMLVideoElement)

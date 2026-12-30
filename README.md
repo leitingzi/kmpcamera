@@ -107,6 +107,11 @@ Add permissions to the IOS `info.plist` file
 
 The API and platform implementations are still under development. API design, platform compatibility, and feature coverage may change as the project evolves.
 
+## Notes
+
+- **Web preview:** Video mode is the default (`CameraPreviewContent`), rendered directly by the browser. It sits on top of the Compose canvas, so keep buttons/text outside the preview area (see `app/shared/src/ui/CameraScreen.kt`). If you want UI floating over the preview, use `CameraPreviewCanvasContent` in `wasmJs`.
+- **Mobile Web:** Canvas mode can disconnect after a while when high-resolution frames are converted too fast. Lower `previewFps` (e.g. `CameraStartConfig(previewFps = 15..24)`) or use Video mode instead.
+
 
 
 

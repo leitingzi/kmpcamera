@@ -10,10 +10,10 @@ import types.CameraPreviewState
 import types.CameraStartConfig
 import types.CameraState
 
-class CameraPreviewViewModel : ViewModel() {
+class CameraPreviewViewModel: ViewModel() {
 
     val state: StateFlow<CameraState>
-        field = MutableStateFlow(CameraState())
+        field = MutableStateFlow(value = CameraState())
 
     private var controller: CameraPreviewController? = null
     private var previewJob: Job? = null
@@ -30,6 +30,7 @@ class CameraPreviewViewModel : ViewModel() {
         CameraLogger.debug("Attaching controller")
 
         stop()
+
         this.controller = controller
 
         CameraLogger.info("Controller attached")
@@ -44,6 +45,7 @@ class CameraPreviewViewModel : ViewModel() {
         CameraLogger.debug("Detaching controller")
 
         stop()
+
         this.controller = null
 
         CameraLogger.info("Controller detached")
@@ -128,8 +130,8 @@ class CameraPreviewViewModel : ViewModel() {
 
                     try {
                         activeController.stop()
-                    } catch (t: Throwable) {
-                        CameraLogger.error("Failed to stop camera controller", throwable = t)
+                    } catch (throwable: Throwable) {
+                        CameraLogger.error("Failed to stop camera controller", throwable = throwable)
                     }
 
                     if (state.value.previewState !is CameraPreviewState.Failed) {

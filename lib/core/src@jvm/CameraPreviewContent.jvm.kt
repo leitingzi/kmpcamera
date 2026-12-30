@@ -8,8 +8,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
-actual fun rememberCameraPreviewController(): CameraPreviewController =
-    remember { CameraPreviewController() }
+actual fun rememberCameraPreviewController(): CameraPreviewController {
+    return remember { CameraPreviewController() }
+}
+
 
 @Composable
 actual fun CameraPreviewContent(controller: CameraPreviewController, modifier: Modifier) {

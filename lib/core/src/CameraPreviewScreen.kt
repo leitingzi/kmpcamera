@@ -21,14 +21,17 @@ fun CameraPreviewScreen(
         }
     }
 
-    LaunchedEffect(controller, startConfig) {
-        viewModel.setStartConfig(startConfig)
+    LaunchedEffect(key1 = controller, key2 = startConfig) {
+        viewModel.setStartConfig(startConfig = startConfig)
         viewModel.start()
     }
 
     Box(
         modifier = modifier.fillMaxSize()
     ) {
-        CameraPreviewContent(controller = controller, modifier = Modifier.matchParentSize())
+        CameraPreviewContent(
+            controller = controller,
+            modifier = Modifier.matchParentSize(),
+        )
     }
 }
