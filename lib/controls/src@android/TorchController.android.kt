@@ -12,7 +12,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
-actual class TorchController(private val context: Context) {
+actual class TorchController internal constructor(
+    private val context: Context,
+    private val intent: TorchIntentHolder,
+) {
 
     private val mutableState = MutableStateFlow(TorchState.Unavailable)
     actual val state: StateFlow<TorchState> = mutableState
@@ -47,6 +50,11 @@ actual class TorchController(private val context: Context) {
         camera.cameraInfo.torchState.observeForever(observer)
 
         CameraLogger.info("Torch controller attached")
+
+        // A configuration change rebinds CameraX with the torch off; replay the user's choice.
+        if (intent.enabled) {
+            setTorch(true)
+        }
     }
 
     actual fun setTorch(enabled: Boolean) {
@@ -57,6 +65,7 @@ actual class TorchController(private val context: Context) {
         }
 
         CameraLogger.info("Setting torch: $enabled")
+        intent.enabled = enabled
 
         try {
             val future = camera.cameraControl.enableTorch(enabled)
@@ -87,9 +96,12 @@ actual class TorchController(private val context: Context) {
 }
 
 @Composable
-actual fun rememberTorchController(previewController: CameraPreviewController): TorchController {
+internal actual fun rememberPlatformTorchController(
+    previewController: CameraPreviewController,
+    intent: TorchIntentHolder,
+): TorchController {
     val context = LocalContext.current.applicationContext
-    val controller = remember(context) { TorchController(context) }
+    val controller = remember(context) { TorchController(context, intent) }
 
     LaunchedEffect(previewController, controller) {
         previewController.cameras.collect { camera ->

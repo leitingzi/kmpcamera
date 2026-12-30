@@ -2,9 +2,8 @@ package org.example.kmpcamera.ui
 
 import CameraPermissionInterceptor
 import CameraPreviewScreen
-import CameraPreviewViewModel
 import TorchState
-import rememberCameraPreviewController
+import rememberCameraPreviewScope
 import rememberTorchController
 import toggle
 import androidx.compose.foundation.background
@@ -15,10 +14,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import types.CameraStartConfig
 
 @Composable
@@ -34,13 +33,11 @@ fun CameraScreen() {
 
 @Composable
 fun CameraPreview() {
-    val viewModel = viewModel { CameraPreviewViewModel() }
-    val controller = rememberCameraPreviewController()
-    val torchController = rememberTorchController(controller)
-    val torchState by torchController.state.collectAsStateWithLifecycle()
-    val startConfig = CameraStartConfig(
-        previewFps = IntRange(15, 24)
+    val camera = rememberCameraPreviewScope(
+        startConfig = remember { CameraStartConfig(previewFps = IntRange(15, 24)) }
     )
+    val torchController = rememberTorchController(camera.controller)
+    val torchState by torchController.state.collectAsStateWithLifecycle()
 
     Scaffold(
         modifier = Modifier.fillMaxSize()
@@ -57,7 +54,7 @@ fun CameraPreview() {
                     .padding(16.dp)
             ) {
 
-                val state by viewModel.state.collectAsStateWithLifecycle()
+                val state by camera.state.collectAsStateWithLifecycle()
 
                 Text(
                     text = "Camera State: $state",
@@ -70,13 +67,13 @@ fun CameraPreview() {
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Button(
-                        onClick = { viewModel.start() }
+                        onClick = { camera.start() }
                     ) {
                         Text("Start Camera")
                     }
 
                     Button(
-                        onClick = { viewModel.stop() }
+                        onClick = { camera.stop() }
                     ) {
                         Text("Close Camera")
                     }
@@ -93,12 +90,10 @@ fun CameraPreview() {
             }
 
             CameraPreviewScreen(
-                viewModel = viewModel,
+                scope = camera,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                startConfig = startConfig,
-                controller = controller
+                    .weight(1f)
             )
         }
     }

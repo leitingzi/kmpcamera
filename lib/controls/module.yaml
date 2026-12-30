@@ -9,6 +9,7 @@ dependencies:
   - $compose.ui
   - $libs.kotlinx.coroutines.core
   - $libs.androidx.lifecycle.runtime.compose
+  - $libs.androidx.lifecycle.viewmodel.compose
 
 dependencies@android:
   - $libs.androidx.camera.core

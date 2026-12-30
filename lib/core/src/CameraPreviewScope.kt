@@ -1,0 +1,53 @@
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.remember
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.flow.StateFlow
+import types.CameraLens
+import types.CameraStartConfig
+import types.CameraState
+
+/**
+ * Single entry point for a camera preview session: owns the common [CameraPreviewViewModel]
+ * and the platform [CameraPreviewController], which must be created inside a composition.
+ */
+@Stable
+class CameraPreviewScope internal constructor(
+    internal val viewModel: CameraPreviewViewModel,
+    val controller: CameraPreviewController,
+) {
+    val state: StateFlow<CameraState> get() = viewModel.state
+
+    fun start() = viewModel.start()
+    fun stop() = viewModel.stop()
+    fun setLens(lens: CameraLens) = viewModel.setLens(lens)
+}
+
+/** Creates and binds a preview scope whose lifetime follows this composition. */
+@Composable
+fun rememberCameraPreviewScope(
+    startConfig: CameraStartConfig = CameraStartConfig(),
+): CameraPreviewScope {
+    val viewModel = viewModel { CameraPreviewViewModel(initialConfig = startConfig) }
+    val controller = rememberCameraPreviewController()
+    val scope = remember(viewModel, controller) {
+        CameraPreviewScope(viewModel, controller)
+    }
+
+    DisposableEffect(scope) {
+        viewModel.attach(controller = controller)
+        onDispose {
+            viewModel.detach(controller = controller)
+        }
+    }
+
+    // Only keep the configuration in sync. The ViewModel owns whether the preview should run,
+    // so a configuration change does not restart a camera the user has closed.
+    LaunchedEffect(scope, startConfig) {
+        viewModel.setStartConfig(startConfig = startConfig)
+    }
+
+    return scope
+}

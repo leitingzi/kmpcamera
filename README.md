@@ -31,17 +31,18 @@ Platform-specific implementations are encapsulated behind a shared Kotlin API, a
 ## Quick Tutorial
 
 ### 1. Camera Preview
-Use `CameraPreviewScreen` to display the camera preview.
+Use `rememberCameraPreviewScope` to create the camera session (it owns the `CameraPreviewViewModel` and the platform `CameraPreviewController`), and `CameraPreviewScreen` to display the preview.
 
 ```kotlin
 @Composable
 fun CameraPreview() {
-    val viewModel = viewModel { CameraPreviewViewModel() }
+    val camera = rememberCameraPreviewScope(
+        startConfig = remember { CameraStartConfig() }
+    )
 
     CameraPreviewScreen(
-        viewModel = viewModel,
-        modifier = Modifier.fillMaxSize(),
-        startConfig = CameraStartConfig()
+        scope = camera,
+        modifier = Modifier.fillMaxSize()
     )
 }
 ```
@@ -65,14 +66,13 @@ fun CameraScreen() {
 CameraPermissionInterceptor automatically handles the camera permission flow and displays the corresponding content based on the current state.
 
 ### 3. Torch Control
-Use `TorchController` to turn the flash unit on/off while the preview is running. It must share the same `CameraPreviewController` with `CameraPreviewScreen`:
+Use `TorchController` to turn the flash unit on/off while the preview is running. It must share the same `CameraPreviewController` with the preview, which `camera.controller` provides:
 
 ```kotlin
 @Composable
 fun CameraPreview() {
-    val viewModel = viewModel { CameraPreviewViewModel() }
-    val controller = rememberCameraPreviewController()
-    val torchController = rememberTorchController(controller)
+    val camera = rememberCameraPreviewScope()
+    val torchController = rememberTorchController(camera.controller)
     val torchState = rememberTorchState(torchController)
 
     Button(
@@ -82,10 +82,7 @@ fun CameraPreview() {
         Text("Torch: $torchState")
     }
 
-    CameraPreviewScreen(
-        viewModel = viewModel,
-        controller = controller
-    )
+    CameraPreviewScreen(scope = camera)
 }
 ```
 

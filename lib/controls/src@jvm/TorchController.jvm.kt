@@ -23,5 +23,7 @@ actual class TorchController {
 }
 
 @Composable
-actual fun rememberTorchController(previewController: CameraPreviewController): TorchController =
-    remember { TorchController() }
+internal actual fun rememberPlatformTorchController(
+    previewController: CameraPreviewController,
+    intent: TorchIntentHolder,
+): TorchController = remember { TorchController() }

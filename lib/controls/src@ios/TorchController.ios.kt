@@ -16,7 +16,7 @@ import platform.AVFoundation.setTorchMode
 import platform.AVFoundation.torchMode
 
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
-actual class TorchController {
+actual class TorchController internal constructor(private val intent: TorchIntentHolder) {
 
     private val mutableState = MutableStateFlow(TorchState.Unavailable)
     actual val state: StateFlow<TorchState> = mutableState
@@ -37,6 +37,11 @@ actual class TorchController {
             CameraLogger.warn("Torch unavailable: no device with a torch")
         } else {
             CameraLogger.info("Torch controller attached")
+        }
+
+        // A configuration change rebuilds the session with the torch off; replay the user's choice.
+        if (intent.enabled && mutableState.value == TorchState.Off) {
+            setTorch(true)
         }
     }
 
@@ -62,6 +67,7 @@ actual class TorchController {
 
         try {
             device.setTorchMode(mode)
+            intent.enabled = enabled
             mutableState.value = if (enabled) TorchState.On else TorchState.Off
         } catch (throwable: Throwable) {
             CameraLogger.error("Failed to set torch: ${throwable.message}", throwable)
@@ -77,8 +83,11 @@ actual class TorchController {
 }
 
 @Composable
-actual fun rememberTorchController(previewController: CameraPreviewController): TorchController {
-    val controller = remember { TorchController() }
+internal actual fun rememberPlatformTorchController(
+    previewController: CameraPreviewController,
+    intent: TorchIntentHolder,
+): TorchController {
+    val controller = remember { TorchController(intent) }
 
     LaunchedEffect(previewController, controller) {
         previewController.devices.collect { device ->

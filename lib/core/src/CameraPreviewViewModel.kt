@@ -10,7 +10,9 @@ import types.CameraPreviewState
 import types.CameraStartConfig
 import types.CameraState
 
-class CameraPreviewViewModel: ViewModel() {
+class CameraPreviewViewModel(
+    initialConfig: CameraStartConfig = CameraStartConfig(),
+): ViewModel() {
 
     val state: StateFlow<CameraState>
         field = MutableStateFlow(value = CameraState())
@@ -19,7 +21,10 @@ class CameraPreviewViewModel: ViewModel() {
     private var previewJob: Job? = null
     private val controllerLock = Mutex()
 
-    private var startConfig: CameraStartConfig = CameraStartConfig()
+    private var startConfig: CameraStartConfig = initialConfig
+
+    /** User's intent, kept across configuration changes while the controller is rebound. */
+    private var previewRequested = true
 
     internal fun attach(controller: CameraPreviewController) {
         if (this.controller === controller) {
@@ -29,11 +34,15 @@ class CameraPreviewViewModel: ViewModel() {
 
         CameraLogger.debug("Attaching controller")
 
-        stop()
+        stopInternal()
 
         this.controller = controller
 
         CameraLogger.info("Controller attached")
+
+        if (previewRequested) {
+            start()
+        }
     }
 
     internal fun detach(controller: CameraPreviewController) {
@@ -44,7 +53,7 @@ class CameraPreviewViewModel: ViewModel() {
 
         CameraLogger.debug("Detaching controller")
 
-        stop()
+        stopInternal()
 
         this.controller = null
 
@@ -66,12 +75,14 @@ class CameraPreviewViewModel: ViewModel() {
         CameraLogger.info("Start config updated: $startConfig")
 
         if (previewJob?.isActive == true) {
-            stop()
+            stopInternal()
             start()
         }
     }
 
     fun start() {
+        previewRequested = true
+
         if (controller == null) {
             CameraLogger.warn("Cannot start preview: controller is null")
             return
@@ -149,6 +160,12 @@ class CameraPreviewViewModel: ViewModel() {
     }
 
     fun stop() {
+        previewRequested = false
+        stopInternal()
+    }
+
+    /** Releases the running controller without changing the user's [previewRequested] intent. */
+    private fun stopInternal() {
         if (previewJob == null) {
             CameraLogger.debug("Preview is not running")
             return
@@ -177,7 +194,7 @@ class CameraPreviewViewModel: ViewModel() {
 
         val wasRunning = previewJob?.isActive == true
         if (wasRunning) {
-            stop()
+            stopInternal()
             start()
         }
     }
@@ -185,7 +202,7 @@ class CameraPreviewViewModel: ViewModel() {
     override fun onCleared() {
         CameraLogger.info("CameraPreviewViewModel cleared")
 
-        stop()
+        stopInternal()
         controller = null
 
         super.onCleared()

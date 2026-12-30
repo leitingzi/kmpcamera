@@ -1,5 +1,7 @@
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -19,9 +21,27 @@ expect class TorchController {
     fun release()
 }
 
+/**
+ * Holds the user's on/off choice across configuration changes, when the camera is rebound
+ * and the platform flash unit resets to off.
+ */
+internal class TorchIntentHolder : ViewModel() {
+    var enabled: Boolean = false
+}
+
 /** Creates a torch controller bound to [previewController]'s camera session. */
 @Composable
-expect fun rememberTorchController(previewController: CameraPreviewController): TorchController
+fun rememberTorchController(previewController: CameraPreviewController): TorchController {
+    val intent: TorchIntentHolder = viewModel { TorchIntentHolder() }
+    return rememberPlatformTorchController(previewController, intent)
+}
+
+/** Platform-specific creation, with the [intent] to restore after the camera rebinds. */
+@Composable
+internal expect fun rememberPlatformTorchController(
+    previewController: CameraPreviewController,
+    intent: TorchIntentHolder,
+): TorchController
 
 /** Toggles the torch, ignoring the request when no flash unit is available. */
 fun TorchController.toggle() {
