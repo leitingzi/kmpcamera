@@ -24,7 +24,19 @@ object CameraPermissionHandler {
 }
 
 private fun isCameraSupported(): Boolean = js(
-    "!!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)"
+    """
+        (async () => {
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+    
+                return devices.some(device =>
+                    device.kind === 'videoinput'
+                );
+            } catch (error) {
+                return false;
+            }
+        })()
+    """
 )
 
 @Suppress("RedundantNullableReturnType")
