@@ -1,5 +1,3 @@
-package log
-
 enum class LogLevel(val priority: Int) {
     DEBUG(0),
     INFO(1),

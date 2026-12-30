@@ -3,6 +3,7 @@ product:
   platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
 
 dependencies:
+  - //lib/logger
   - $compose.runtime
   - $compose.foundation
   - $libs.androidx.lifecycle.viewmodel.compose

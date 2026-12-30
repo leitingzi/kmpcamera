@@ -1,7 +1,6 @@
-package log
-
 abstract class Logger {
     var level = LogLevel.DEBUG
+
     open var defaultTag = "Logger"
 
     fun debug(message: String, throwable: Throwable? = null) {
@@ -32,5 +31,3 @@ abstract class Logger {
         platformLog(level, tag, message, throwable)
     }
 }
-
-internal expect fun platformLog(level: LogLevel, tag: String, message: String, throwable: Throwable?)

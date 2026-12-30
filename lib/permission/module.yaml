@@ -3,6 +3,7 @@ product:
   platforms: [ android, iosArm64, iosSimulatorArm64, jvm, wasmJs ]
   
 dependencies:
+  - //lib/logger
   - $compose.runtime
   - $compose.foundation
 

@@ -1,8 +1,11 @@
-package log
-
 import android.util.Log
 
-internal actual fun platformLog(level: LogLevel, tag: String, message: String, throwable: Throwable?) {
+internal actual fun platformLog(
+    level: LogLevel,
+    tag: String,
+    message: String,
+    throwable: Throwable?
+) {
     when (level) {
         LogLevel.DEBUG -> Log.d(tag, message, throwable)
         LogLevel.INFO -> Log.i(tag, message, throwable)

@@ -1,0 +1,1 @@
+internal expect fun platformLog(level: LogLevel, tag: String, message: String, throwable: Throwable?)
