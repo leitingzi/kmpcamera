@@ -28,6 +28,41 @@ Each platform uses its native camera framework or API to handle camera operation
 
 Platform-specific implementations are encapsulated behind a shared Kotlin API, allowing common code to interact with camera functionality without directly depending on platform-specific APIs.
 
+## Quick Tutorial
+
+### 1. Camera Preview
+Use `CameraPreviewScreen` to display the camera preview.
+
+```kotlin
+@Composable
+fun CameraPreview() {
+    val viewModel = viewModel { CameraPreviewViewModel() }
+
+    CameraPreviewScreen(
+        viewModel = viewModel,
+        modifier = Modifier.fillMaxSize()
+    )
+}
+```
+
+### 2. Camera Permission
+Use `CameraPermissionInterceptor` to handle camera permission checks and requests before displaying the camera preview.
+
+```kotlin
+@Composable
+fun CameraScreen() {
+    CameraPermissionInterceptor(
+        modifier = Modifier.fillMaxSize(),
+        checkingContent = { Text("Checking Camera Permission") },
+        deniedContent = { Text("No Camera Permission") },
+        grantedContent = { CameraPreview() },
+        unSupportedContent = { Text("Camera UnSupported") }
+    )
+}
+```
+
+CameraPermissionInterceptor automatically handles the camera permission flow and displays the corresponding content based on the current state.
+
 ## Project Status
 
 <text>Work in Progress (WIP)</text>

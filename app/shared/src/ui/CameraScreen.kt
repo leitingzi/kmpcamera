@@ -15,12 +15,17 @@ fun CameraScreen() {
         modifier = Modifier.fillMaxSize(),
         checkingContent = { Text("Checking Camera Permission") },
         deniedContent = { Text("No Camera Permission") },
-        grantedContent = {
-            CameraPreviewScreen(
-                viewModel = viewModel { CameraPreviewViewModel() },
-                modifier = Modifier.fillMaxSize()
-            )
-        },
+        grantedContent = { CameraPreview() },
         unSupportedContent = { Text("Camera UnSupported") }
+    )
+}
+
+@Composable
+fun CameraPreview() {
+    val viewModel = viewModel { CameraPreviewViewModel() }
+
+    CameraPreviewScreen(
+        viewModel = viewModel,
+        modifier = Modifier.fillMaxSize()
     )
 }
