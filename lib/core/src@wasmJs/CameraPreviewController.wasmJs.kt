@@ -2,10 +2,8 @@ import kotlinx.browser.window
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.w3c.dom.HTMLVideoElement
-import org.w3c.dom.mediacapture.ConstrainDOMStringParameters
 import org.w3c.dom.mediacapture.MediaStream
 import org.w3c.dom.mediacapture.MediaStreamConstraints
-import org.w3c.dom.mediacapture.MediaTrackConstraints
 import types.CameraLens
 import kotlin.coroutines.resume
 
@@ -23,22 +21,19 @@ actual class CameraPreviewController {
     }
 
     fun release() {
-        activeVideo?.let(::stopPreview)
+        stop()
         activeVideo = null
     }
-
 
     actual suspend fun start(lens: CameraLens) {
         val facing = when (lens) {
             CameraLens.BACK -> "environment"
             CameraLens.FRONT -> "user"
         }
-        val constraints = MediaStreamConstraints(
-            video = MediaTrackConstraints(
-                facingMode = ConstrainDOMStringParameters(ideal = facing.toJsString())
-            ),
-            audio = false.toJsBoolean(),
-        )
+        val constraints = cameraConstraints(facing)
+
+        activeStream?.let(::stopStream)
+        activeStream = null
 
         val stream = try {
             requestStream(constraints)
@@ -75,11 +70,11 @@ actual class CameraPreviewController {
         }
 
     private fun bindVideo(video: HTMLVideoElement, stream: MediaStream) {
-        video.srcObject = stream
         video.autoplay = true
         video.muted = true
         video.playsInline = true
-        video.play()
+        video.srcObject = stream
+        playVideo(video)
     }
 
     private fun stopPreview(video: HTMLVideoElement) {
@@ -91,3 +86,13 @@ actual class CameraPreviewController {
         stream.getTracks().toList().forEach { it.stop() }
     }
 }
+
+// Kotlin/Wasm's MediaTrackConstraints builder emits null for every unset optional field,
+// which makes getUserMedia reject with a TypeError (e.g. "advanced" cannot be converted to a sequence).
+@OptIn(ExperimentalWasmJsInterop::class)
+@JsFun("(facing) => ({ video: { facingMode: { ideal: facing } }, audio: false })")
+private external fun cameraConstraints(facing: String): MediaStreamConstraints
+
+@OptIn(ExperimentalWasmJsInterop::class)
+@JsFun("(video) => { const result = video.play(); if (result && typeof result.catch === 'function') result.catch(() => {}); }")
+private external fun playVideo(video: HTMLVideoElement)
