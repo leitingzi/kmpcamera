@@ -2,6 +2,7 @@ import android.content.Context
 import android.hardware.camera2.CaptureRequest
 import android.util.Range
 import androidx.camera.camera2.interop.camera2Interop
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
 import androidx.camera.core.SessionConfig
@@ -10,6 +11,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.lifecycle.LifecycleOwner
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import types.CameraLens
 import types.CameraStartConfig
 
@@ -19,6 +21,11 @@ actual class CameraPreviewController(
     private val lifecycleOwner: LifecycleOwner,
 ) {
     internal val surfaceRequests = MutableStateFlow<SurfaceRequest?>(null)
+
+    private val mutableCameras = MutableStateFlow<Camera?>(null)
+
+    /** Bound camera, exposed so control modules (e.g. //lib/controls) can drive the flash unit. */
+    val cameras: StateFlow<Camera?> = mutableCameras
 
     private var cameraProvider: ProcessCameraProvider? = null
     private var sessionConfig: SessionConfig? = null
@@ -52,13 +59,14 @@ actual class CameraPreviewController(
         }
 
         sessionConfig = session
-        provider.bindToLifecycle(lifecycleOwner, selector, session)
+        mutableCameras.value = provider.bindToLifecycle(lifecycleOwner, selector, session)
     }
 
     actual fun stop() {
         sessionConfig?.let { cameraProvider?.unbind(it) }
         sessionConfig = null
         cameraProvider = null
+        mutableCameras.value = null
         surfaceRequests.value = null
     }
 }

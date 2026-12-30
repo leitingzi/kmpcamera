@@ -64,6 +64,39 @@ fun CameraScreen() {
 
 CameraPermissionInterceptor automatically handles the camera permission flow and displays the corresponding content based on the current state.
 
+### 3. Torch Control
+Use `TorchController` to turn the flash unit on/off while the preview is running. It must share the same `CameraPreviewController` with `CameraPreviewScreen`:
+
+```kotlin
+@Composable
+fun CameraPreview() {
+    val viewModel = viewModel { CameraPreviewViewModel() }
+    val controller = rememberCameraPreviewController()
+    val torchController = rememberTorchController(controller)
+    val torchState = rememberTorchState(torchController)
+
+    Button(
+        onClick = { torchController.toggle() },
+        enabled = torchState != TorchState.Unavailable
+    ) {
+        Text("Torch: $torchState")
+    }
+
+    CameraPreviewScreen(
+        viewModel = viewModel,
+        controller = controller
+    )
+}
+```
+
+`TorchState` is `Off`, `On` or `Unavailable`. It follows the bound camera: when the preview stops or the device has no flash unit, the state becomes `Unavailable` and `setTorch`/`toggle` are no-ops.
+
+| Platform | Torch support |
+|---|---|
+| Android | CameraX `CameraControl.enableTorch` |
+| iOS | AVFoundation `AVCaptureDevice.torchMode` |
+| Desktop | Unavailable (Webcam Capture API has no flash control) |
+| Web | Unavailable (browser `torch` constraint is not broadly supported) |
 
 ### Low-level API
 

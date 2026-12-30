@@ -11,9 +11,8 @@ fun CameraPreviewScreen(
     viewModel: CameraPreviewViewModel,
     modifier: Modifier = Modifier,
     startConfig: CameraStartConfig = CameraStartConfig(),
+    controller: CameraPreviewController = rememberCameraPreviewController(),
 ) {
-    val controller = rememberCameraPreviewController()
-
     DisposableEffect(controller) {
         viewModel.attach(controller = controller)
         onDispose { 

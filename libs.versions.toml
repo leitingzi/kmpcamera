@@ -5,6 +5,7 @@ androidx-lifecycle = "2.11.1"
 androidx-camera = "1.7.0"
 kotlinx-coroutines = "1.11.0"
 webcam-capture = "0.3.12"
+guava = "33.2.1-jre"
 
 [libraries]
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
@@ -20,6 +21,7 @@ androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.r
 androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "androidx-camera" }
 androidx-camera-compose = { module = "androidx.camera:camera-compose", version.ref = "androidx-camera" }
 webcam-capture = { module = "com.github.sarxos:webcam-capture", version.ref = "webcam-capture" }
+guava = { module = "com.google.guava:guava", version.ref = "guava" }
 
 [bundles]
 androidx-camera = ["androidx-camera-core", "androidx-camera-camera2", "androidx-camera-lifecycle", "androidx-camera-compose"]

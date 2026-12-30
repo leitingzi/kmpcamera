@@ -1,0 +1,19 @@
+product:
+  type: kmp/lib
+  platforms: [ android, iosArm64, iosSimulatorArm64, jvm, wasmJs ]
+
+dependencies:
+  - //lib/core
+  - //lib/logger
+  - $compose.runtime
+  - $compose.ui
+  - $libs.kotlinx.coroutines.core
+  - $libs.androidx.lifecycle.runtime.compose
+
+dependencies@android:
+  - $libs.androidx.camera.core
+  # CameraControl.enableTorch returns a Guava ListenableFuture
+  - $libs.guava
+
+settings:
+  compose: enabled

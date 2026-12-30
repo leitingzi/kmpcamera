@@ -4,6 +4,7 @@ product:
 
 dependencies:
   - //lib/core
+  - //lib/controls
   - //lib/permission
   - $compose.runtime
   - $compose.foundation

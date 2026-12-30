@@ -3,6 +3,10 @@ package org.example.kmpcamera.ui
 import CameraPermissionInterceptor
 import CameraPreviewScreen
 import CameraPreviewViewModel
+import TorchState
+import rememberCameraPreviewController
+import rememberTorchController
+import toggle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Button
@@ -31,6 +35,9 @@ fun CameraScreen() {
 @Composable
 fun CameraPreview() {
     val viewModel = viewModel { CameraPreviewViewModel() }
+    val controller = rememberCameraPreviewController()
+    val torchController = rememberTorchController(controller)
+    val torchState by torchController.state.collectAsStateWithLifecycle()
     val startConfig = CameraStartConfig(
         previewFps = IntRange(15, 24)
     )
@@ -74,6 +81,15 @@ fun CameraPreview() {
                         Text("Close Camera")
                     }
                 }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Button(
+                    onClick = { torchController.toggle() },
+                    enabled = torchState != TorchState.Unavailable
+                ) {
+                    Text("Torch: $torchState")
+                }
             }
 
             CameraPreviewScreen(
@@ -81,7 +97,8 @@ fun CameraPreview() {
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                startConfig = startConfig
+                startConfig = startConfig,
+                controller = controller
             )
         }
     }

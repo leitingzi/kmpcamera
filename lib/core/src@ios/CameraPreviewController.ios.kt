@@ -1,6 +1,7 @@
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import platform.AVFoundation.*
 import platform.CoreMedia.CMTimeMake
@@ -12,6 +13,12 @@ import types.CameraStartConfig
 actual class CameraPreviewController {
 
     internal val sessions = MutableStateFlow<AVCaptureSession?>(null)
+
+    private val mutableDevices = MutableStateFlow<AVCaptureDevice?>(null)
+
+    /** Bound device, exposed so control modules (e.g. //lib/controls) can drive the torch. */
+    val devices: StateFlow<AVCaptureDevice?> = mutableDevices
+
     private var currentSession: AVCaptureSession? = null
 
     actual suspend fun start(startConfig: CameraStartConfig) = withContext(Dispatchers.Default) {
@@ -57,12 +64,14 @@ actual class CameraPreviewController {
 
         currentSession = session
         sessions.value = session
+        mutableDevices.value = device
     }
 
     actual fun stop() {
         val session = currentSession ?: return
         currentSession = null
         sessions.value = null
+        mutableDevices.value = null
         session.stopRunning()
         session.inputs.filterIsInstance<AVCaptureInput>().forEach { session.removeInput(it) }
     }
