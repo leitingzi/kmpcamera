@@ -1,19 +1,23 @@
 @file:OptIn(ExperimentalWasmJsInterop::class)
 
 import kotlinx.browser.window
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.w3c.dom.mediacapture.MediaDeviceKind
 import org.w3c.dom.mediacapture.MediaStreamConstraints
+import org.w3c.dom.mediacapture.VIDEOINPUT
+import kotlin.coroutines.resume
 
 object CameraPermissionHandler {
 
     private var permissionGranted = false
 
-    fun isSupported(): Boolean = isCameraSupported()
+    suspend fun isSupported(): Boolean = hasAvailableCamera()
 
     fun hasPermission(): Boolean? {
         return if (permissionGranted) true else null
     }
 
-    fun requestPermission(onResult: (Boolean) -> Unit) {
+    suspend fun requestPermission(onResult: (Boolean) -> Unit) {
         if (!isSupported()) {
             onResult(false)
             return
@@ -44,4 +48,39 @@ object CameraPermissionHandler {
     }
 }
 
-private fun isCameraSupported(): Boolean = js("!!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)")
+private fun isCameraAPISupported(): Boolean = js(
+    """
+    !!(
+        navigator.mediaDevices &&
+        typeof navigator.mediaDevices.getUserMedia === 'function' &&
+        typeof navigator.mediaDevices.enumerateDevices === 'function'
+    )
+    """
+)
+
+private suspend fun hasAvailableCamera(): Boolean {
+    if (!isCameraAPISupported()) {
+        return false
+    }
+
+    return suspendCancellableCoroutine { continuation ->
+        val _ = window.navigator.mediaDevices.enumerateDevices().then(
+            onFulfilled = { devices ->
+                val available = (0 until devices.length).any { index ->
+                    devices[index]?.kind == MediaDeviceKind.VIDEOINPUT
+                }
+
+                if (continuation.isActive) {
+                    continuation.resume(available)
+                }
+                null
+            },
+            onRejected = {
+                if (continuation.isActive) {
+                    continuation.resume(false)
+                }
+                null
+            }
+        )
+    }
+}
