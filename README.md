@@ -63,6 +63,22 @@ fun CameraScreen() {
 
 CameraPermissionInterceptor automatically handles the camera permission flow and displays the corresponding content based on the current state.
 
+
+### Low-level API
+
+Provides a platform-specific bridge for camera preview, allowing the UI layer to display camera content through a unified API.
+
+```kotlin
+@Composable
+fun CameraScreen() {
+    val controller = rememberCameraPreviewController()
+    CameraPreviewContent(
+        controller = controller,
+        modifier = Modifier.fillMaxSize()
+    )
+}
+```
+
 #### Platform Permission Request
 Add permissions to the Android `AndroidManifest.xml` file
 
