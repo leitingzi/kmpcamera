@@ -1,6 +1,6 @@
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import types.CameraLens
+import types.CameraStartConfig
 
 /**
  * Platform bridge for camera preview.
@@ -11,7 +11,7 @@ import types.CameraLens
  */
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
 expect class CameraPreviewController {
-    suspend fun start(lens: CameraLens)
+    suspend fun start(startConfig: CameraStartConfig)
     fun stop()
 }
 

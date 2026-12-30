@@ -4,11 +4,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import types.CameraStartConfig
 
 @Composable
 fun CameraPreviewScreen(
     viewModel: CameraPreviewViewModel,
     modifier: Modifier = Modifier,
+    startConfig: CameraStartConfig = CameraStartConfig(),
 ) {
     val controller = rememberCameraPreviewController()
 
@@ -19,7 +21,8 @@ fun CameraPreviewScreen(
         }
     }
 
-    LaunchedEffect(controller) {
+    LaunchedEffect(controller, startConfig) {
+        viewModel.setStartConfig(startConfig)
         viewModel.start()
     }
 

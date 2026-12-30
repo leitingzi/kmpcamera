@@ -7,18 +7,19 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import types.CameraLens
 import types.CameraPreviewState
+import types.CameraStartConfig
+import types.CameraState
 
 class CameraPreviewViewModel : ViewModel() {
 
-    val state: StateFlow<CameraPreviewState>
-        field = MutableStateFlow<CameraPreviewState>(CameraPreviewState.Idle)
-
-    val lens: StateFlow<CameraLens>
-        field = MutableStateFlow(CameraLens.BACK)
+    val state: StateFlow<CameraState>
+        field = MutableStateFlow(CameraState())
 
     private var controller: CameraPreviewController? = null
     private var previewJob: Job? = null
     private val controllerLock = Mutex()
+
+    private var startConfig: CameraStartConfig = CameraStartConfig()
 
     internal fun attach(controller: CameraPreviewController) {
         if (this.controller === controller) {
@@ -48,6 +49,26 @@ class CameraPreviewViewModel : ViewModel() {
         CameraLogger.info("Controller detached")
     }
 
+    fun setStartConfig(startConfig: CameraStartConfig) {
+        if (this.startConfig == startConfig) {
+            CameraLogger.debug("Start config unchanged")
+            return
+        }
+
+        this.startConfig = startConfig
+
+        updateState {
+            copy(lens = startConfig.lens)
+        }
+
+        CameraLogger.info("Start config updated: $startConfig")
+
+        if (previewJob?.isActive == true) {
+            stop()
+            start()
+        }
+    }
+
     fun start() {
         if (controller == null) {
             CameraLogger.warn("Cannot start preview: controller is null")
@@ -59,7 +80,13 @@ class CameraPreviewViewModel : ViewModel() {
             return
         }
 
-        CameraLogger.info("Starting preview, lens=${lens.value}")
+        val config = startConfig
+
+        updateState {
+            copy(lens = config.lens)
+        }
+
+        CameraLogger.info("Starting preview, lens=${state.value.lens}")
 
         previewJob = viewModelScope.launch {
             controllerLock.withLock {
@@ -68,14 +95,20 @@ class CameraPreviewViewModel : ViewModel() {
                     return@withLock
                 }
 
-                state.value = CameraPreviewState.Starting
+                updateState {
+                    copy(previewState = CameraPreviewState.Starting)
+                }
 
                 CameraLogger.debug("Preview state: Starting")
 
                 try {
-                    activeController.start(lens.value)
-                    state.value = CameraPreviewState.Active
-                    CameraLogger.info("Preview started, lens=${lens.value}")
+                    activeController.start(config)
+
+                    updateState {
+                        copy(previewState = CameraPreviewState.Active)
+                    }
+
+                    CameraLogger.info("Preview started, lens=${state.value.lens}")
 
                     awaitCancellation()
                 } catch (e: CancellationException) {
@@ -87,7 +120,9 @@ class CameraPreviewViewModel : ViewModel() {
                     }
                     CameraLogger.error("Preview start failed: ${t.message}", throwable = t)
 
-                    state.value = CameraPreviewState.Failed(t.message ?: "Camera unavailable")
+                    updateState {
+                        copy(previewState = CameraPreviewState.Failed(t.message ?: "Camera unavailable"))
+                    }
                 } finally {
                     CameraLogger.debug("Stopping camera controller")
 
@@ -97,8 +132,11 @@ class CameraPreviewViewModel : ViewModel() {
                         CameraLogger.error("Failed to stop camera controller", throwable = t)
                     }
 
-                    if (state.value !is CameraPreviewState.Failed) {
-                        state.value = CameraPreviewState.Idle
+                    if (state.value.previewState !is CameraPreviewState.Failed) {
+                        updateState {
+                            copy(previewState = CameraPreviewState.Idle)
+                        }
+
                         CameraLogger.debug("Preview state: Idle")
                     }
 
@@ -121,13 +159,18 @@ class CameraPreviewViewModel : ViewModel() {
     }
 
     fun setLens(lens: CameraLens) {
-        val previousLens = this.lens.value
+        val previousLens = state.value.lens
         if (previousLens == lens) {
             CameraLogger.debug("Lens unchanged: $lens")
             return
         }
 
-        this.lens.value = lens
+        startConfig = startConfig.copy(lens = lens)
+
+        updateState {
+            copy(lens = lens)
+        }
+
         CameraLogger.info("Switching lens: $previousLens -> $lens")
 
         val wasRunning = previewJob?.isActive == true
@@ -144,5 +187,9 @@ class CameraPreviewViewModel : ViewModel() {
         controller = null
 
         super.onCleared()
+    }
+
+    private fun updateState(update: CameraState.() -> CameraState) {
+        state.value = state.value.update()
     }
 }

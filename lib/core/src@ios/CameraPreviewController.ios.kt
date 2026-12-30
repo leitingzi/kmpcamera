@@ -3,7 +3,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import platform.AVFoundation.*
+import platform.CoreMedia.CMTimeMake
 import types.CameraLens
+import types.CameraStartConfig
 
 @OptIn(ExperimentalForeignApi::class)
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
@@ -12,8 +14,8 @@ actual class CameraPreviewController {
     internal val sessions = MutableStateFlow<AVCaptureSession?>(null)
     private var currentSession: AVCaptureSession? = null
 
-    actual suspend fun start(lens: CameraLens) = withContext(Dispatchers.Default) {
-        val position = when (lens) {
+    actual suspend fun start(startConfig: CameraStartConfig) = withContext(Dispatchers.Default) {
+        val position = when (startConfig.lens) {
             CameraLens.BACK -> AVCaptureDevicePositionBack
             CameraLens.FRONT -> AVCaptureDevicePositionFront
         }
@@ -27,6 +29,17 @@ actual class CameraPreviewController {
         val device = discovery.devices.filterIsInstance<AVCaptureDevice>().firstOrNull()
             ?: AVCaptureDevice.defaultDeviceWithMediaType(AVMediaTypeVideo)
             ?: throw IllegalStateException("No camera device available")
+
+        device.lockForConfiguration(null)
+
+        try {
+            val minFps = CMTimeMake(value = 1, timescale = startConfig.previewFps.first)
+            val maxFps = CMTimeMake(value = 1, timescale = startConfig.previewFps.last)
+            device.activeVideoMinFrameDuration = minFps
+            device.activeVideoMaxFrameDuration = maxFps
+        } finally {
+            device.unlockForConfiguration()
+        }
 
         val input = AVCaptureDeviceInput(device, error = null)
 

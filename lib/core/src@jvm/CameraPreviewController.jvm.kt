@@ -1,7 +1,7 @@
 import com.github.sarxos.webcam.Webcam
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import types.CameraLens
+import types.CameraStartConfig
 import java.awt.image.BufferedImage
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -13,7 +13,7 @@ actual class CameraPreviewController {
     private var webcam: Webcam? = null
     private var captureScope: CoroutineScope? = null
 
-    actual suspend fun start(lens: CameraLens): Unit = withContext(Dispatchers.IO) {
+    actual suspend fun start(startConfig: CameraStartConfig): Unit = withContext(Dispatchers.IO) {
         // webcam-capture does not expose lens selection; keep the API uniform by ignoring it.
         val camera = runCatching { Webcam.getDefault() }.getOrNull()
             ?: throw IllegalStateException("No camera device available")
@@ -22,6 +22,7 @@ actual class CameraPreviewController {
             camera.viewSizes.firstOrNull()?.let { camera.viewSize = it }
             camera.open()
         }
+
         if (opened.isFailure) {
             throw opened.exceptionOrNull() ?: IllegalStateException("Unable to open camera")
         }
@@ -33,7 +34,9 @@ actual class CameraPreviewController {
             while (isActive) {
                 val image = runCatching { camera.image }.getOrNull() ?: break
                 frames.value = image
-                delay(33L.milliseconds)
+
+                val fps = 1000.0 / startConfig.previewFps.last.toDouble()
+                delay(fps.milliseconds)
             }
         }
     }

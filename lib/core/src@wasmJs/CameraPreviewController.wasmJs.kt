@@ -7,6 +7,7 @@ import org.w3c.dom.HTMLVideoElement
 import org.w3c.dom.mediacapture.MediaStream
 import org.w3c.dom.mediacapture.MediaStreamConstraints
 import types.CameraLens
+import types.CameraStartConfig
 import kotlin.coroutines.resume
 
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
@@ -14,6 +15,9 @@ actual class CameraPreviewController {
 
     private var activeVideo: HTMLVideoElement? = null
     private var activeStream: MediaStream? = null
+
+    internal var targetFps: Int = 60
+        private set
 
     fun attach(video: HTMLVideoElement) {
         if (activeVideo === video) return
@@ -26,8 +30,10 @@ actual class CameraPreviewController {
         activeVideo = null
     }
 
-    actual suspend fun start(lens: CameraLens) {
-        val facing = when (lens) {
+    actual suspend fun start(startConfig: CameraStartConfig) {
+        targetFps = startConfig.previewFps.last
+
+        val facing = when (startConfig.lens) {
             CameraLens.BACK -> "environment"
             CameraLens.FRONT -> "user"
         }

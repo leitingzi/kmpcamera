@@ -40,7 +40,8 @@ fun CameraPreview() {
 
     CameraPreviewScreen(
         viewModel = viewModel,
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier.fillMaxSize(),
+        startConfig = CameraStartConfig()
     )
 }
 ```
@@ -72,6 +73,11 @@ Provides a platform-specific bridge for camera preview, allowing the UI layer to
 @Composable
 fun CameraScreen() {
     val controller = rememberCameraPreviewController()
+
+    LaunchedEffect(controller) {
+        controller.start(CameraStartConfig())
+    }
+
     CameraPreviewContent(
         controller = controller,
         modifier = Modifier.fillMaxSize()
@@ -90,7 +96,7 @@ Add permissions to the Android `AndroidManifest.xml` file
 
 Add permissions to the IOS `info.plist` file
 
-```plist
+```
 <key>NSCameraUsageDescription</key>
 <string>Camera required for taking photos/scanning codes</string>
 ```

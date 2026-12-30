@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import types.CameraStartConfig
 
 @Composable
 fun CameraScreen() {
@@ -40,7 +41,8 @@ fun CameraPreview() {
         ) {
             CameraPreviewScreen(
                 viewModel = viewModel,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                startConfig = CameraStartConfig()
             )
 
             Column(

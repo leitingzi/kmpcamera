@@ -1,13 +1,7 @@
 @file:OptIn(ExperimentalWasmJsInterop::class)
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
@@ -16,24 +10,19 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.browser.document
 import kotlinx.coroutines.delay
-import kotlin.time.Duration.Companion.milliseconds
 import org.jetbrains.skia.Image
 import org.w3c.dom.CanvasRenderingContext2D
 import org.w3c.dom.HTMLCanvasElement
 import org.w3c.dom.HTMLVideoElement
 import kotlin.io.encoding.Base64
-import kotlin.io.encoding.ExperimentalEncodingApi
+import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 actual fun rememberCameraPreviewController(): CameraPreviewController =
     remember { CameraPreviewController() }
 
 @Composable
-@OptIn(ExperimentalEncodingApi::class)
 actual fun CameraPreviewContent(controller: CameraPreviewController, modifier: Modifier) {
-    // HtmlElementView places the <video> in a separate DOM layer above the Compose canvas,
-    // which Skiko clears to opaque white. Compose UI (text, buttons) can therefore never be
-    // drawn on top of it. Keep the <video> off-screen and paint its frames into the canvas.
     val video = remember {
         (document.createElement("video") as HTMLVideoElement).apply {
             autoplay = true
@@ -67,7 +56,9 @@ actual fun CameraPreviewContent(controller: CameraPreviewController, modifier: M
         var currentFrame: ImageBitmap? = null
         try {
             while (true) {
-                delay(66.milliseconds)
+                val fps = 1000.0 / controller.targetFps
+                delay(fps.milliseconds)
+
                 if (video.srcObject == null) {
                     frame = null
                     currentFrame?.asSkiaBitmap()?.close()
@@ -83,8 +74,10 @@ actual fun CameraPreviewContent(controller: CameraPreviewController, modifier: M
                 if (captureCanvas.width != width) captureCanvas.width = width
                 if (captureCanvas.height != height) captureCanvas.height = height
                 context.drawImage(video, 0.0, 0.0, width.toDouble(), height.toDouble())
-                val image = Image.makeFromEncoded(Base64.decode(toJpegBase64(captureCanvas)))
-                    .toComposeImageBitmap()
+
+                val imageBytes = Base64.decode(toJpegBase64(captureCanvas))
+                val image = Image.makeFromEncoded(imageBytes).toComposeImageBitmap()
+
                 val previous = currentFrame
                 currentFrame = image
                 frame = image
@@ -100,12 +93,13 @@ actual fun CameraPreviewContent(controller: CameraPreviewController, modifier: M
         val scale = maxOf(size.width / bitmap.width, size.height / bitmap.height)
         val drawWidth = bitmap.width * scale
         val drawHeight = bitmap.height * scale
+
+        val offsetWidth = ((size.width - drawWidth) / 2).toInt()
+        val offsetHeight = ((size.height - drawHeight) / 2).toInt()
+
         drawImage(
             image = bitmap,
-            dstOffset = IntOffset(
-                ((size.width - drawWidth) / 2).toInt(),
-                ((size.height - drawHeight) / 2).toInt(),
-            ),
+            dstOffset = IntOffset(offsetWidth, offsetHeight),
             dstSize = IntSize(drawWidth.toInt(), drawHeight.toInt()),
         )
     }
