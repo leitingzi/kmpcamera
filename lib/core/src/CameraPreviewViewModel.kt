@@ -1,22 +1,20 @@
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import types.CameraLens
+import types.CameraPreviewState
 
 class CameraPreviewViewModel : ViewModel() {
 
-    private val _state = MutableStateFlow<CameraPreviewState>(CameraPreviewState.Idle)
-    val state: StateFlow<CameraPreviewState> = _state.asStateFlow()
+    val state: StateFlow<CameraPreviewState>
+        field = MutableStateFlow<CameraPreviewState>(CameraPreviewState.Idle)
 
-    private val _lens = MutableStateFlow(CameraLens.BACK)
-    val lens: StateFlow<CameraLens> = _lens.asStateFlow()
+    val lens: StateFlow<CameraLens>
+        field = MutableStateFlow(CameraLens.BACK)
 
     private var controller: CameraPreviewController? = null
     private var previewJob: Job? = null
@@ -40,19 +38,22 @@ class CameraPreviewViewModel : ViewModel() {
         previewJob = viewModelScope.launch {
             controllerLock.withLock {
                 val activeController = this@CameraPreviewViewModel.controller ?: return@withLock
-                _state.value = CameraPreviewState.Starting
+                state.value = CameraPreviewState.Starting
                 try {
-                    activeController.start(_lens.value)
-                    _state.value = CameraPreviewState.Active
+                    activeController.start(lens.value)
+                    state.value = CameraPreviewState.Active
                     awaitCancellation()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (t: Throwable) {
-                    _state.value = CameraPreviewState.Failed(t.message ?: "Camera unavailable")
+                    if (t is CancellationException) {
+                        ensureActive()
+                    }
+                    state.value = CameraPreviewState.Failed(t.message ?: "Camera unavailable")
                 } finally {
                     activeController.stop()
-                    if (_state.value !is CameraPreviewState.Failed) {
-                        _state.value = CameraPreviewState.Idle
+                    if (state.value !is CameraPreviewState.Failed) {
+                        state.value = CameraPreviewState.Idle
                     }
                 }
             }
@@ -65,9 +66,9 @@ class CameraPreviewViewModel : ViewModel() {
     }
 
     fun setLens(lens: CameraLens) {
-        if (_lens.value == lens) return
+        if (this.lens.value == lens) return
         val wasRunning = previewJob?.isActive == true
-        _lens.value = lens
+        this.lens.value = lens
         if (wasRunning) {
             stop()
             start()
@@ -75,7 +76,7 @@ class CameraPreviewViewModel : ViewModel() {
     }
 
     fun switchLens() {
-        setLens(if (_lens.value == CameraLens.BACK) CameraLens.FRONT else CameraLens.BACK)
+        setLens(if (lens.value == CameraLens.BACK) CameraLens.FRONT else CameraLens.BACK)
     }
 
     override fun onCleared() {

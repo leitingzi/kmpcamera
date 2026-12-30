@@ -1,4 +1,3 @@
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -16,7 +15,7 @@ actual fun CameraPreviewContent(controller: CameraPreviewController, modifier: M
 
     UIKitView(
         factory = { CameraPreviewUIView(session) },
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier,
         update = { view -> view.session = session },
         onRelease = { view -> view.release() },
     )

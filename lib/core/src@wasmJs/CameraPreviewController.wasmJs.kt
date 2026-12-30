@@ -6,6 +6,7 @@ import org.w3c.dom.mediacapture.ConstrainDOMStringParameters
 import org.w3c.dom.mediacapture.MediaStream
 import org.w3c.dom.mediacapture.MediaStreamConstraints
 import org.w3c.dom.mediacapture.MediaTrackConstraints
+import types.CameraLens
 import kotlin.coroutines.resume
 
 @OptIn(ExperimentalWasmJsInterop::class)

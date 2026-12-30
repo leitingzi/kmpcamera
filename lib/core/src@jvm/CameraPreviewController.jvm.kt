@@ -1,6 +1,7 @@
 import com.github.sarxos.webcam.Webcam
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import types.CameraLens
 import java.awt.image.BufferedImage
 import kotlin.time.Duration.Companion.milliseconds
 

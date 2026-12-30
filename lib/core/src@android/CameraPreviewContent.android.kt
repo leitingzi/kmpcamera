@@ -1,5 +1,4 @@
 import androidx.camera.compose.CameraXViewfinder
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -24,7 +23,7 @@ actual fun CameraPreviewContent(controller: CameraPreviewController, modifier: M
     surfaceRequest?.let { request ->
         CameraXViewfinder(
             surfaceRequest = request,
-            modifier = modifier.fillMaxSize(),
+            modifier = modifier
         )
     }
 }

@@ -1,4 +1,3 @@
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -21,7 +20,7 @@ actual fun CameraPreviewContent(controller: CameraPreviewController, modifier: M
                 style.setProperty("object-fit", "cover")
             }
         },
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier,
         update = { video -> controller.attach(video) },
         onRelease = { controller.release() },
     )

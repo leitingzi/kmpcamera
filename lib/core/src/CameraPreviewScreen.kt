@@ -4,11 +4,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.viewmodel.compose.viewModel
 
 @Composable
 fun CameraPreviewScreen(
-    viewModel: CameraPreviewViewModel,
-    modifier: Modifier = Modifier,
+    viewModel: CameraPreviewViewModel = viewModel { CameraPreviewViewModel() },
+    modifier: Modifier = Modifier.fillMaxSize(),
 ) {
     val controller = rememberCameraPreviewController()
 

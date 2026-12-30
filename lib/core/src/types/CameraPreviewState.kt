@@ -1,7 +1,4 @@
-enum class CameraLens {
-    BACK,
-    FRONT,
-}
+package types
 
 sealed interface CameraPreviewState {
     data object Idle : CameraPreviewState

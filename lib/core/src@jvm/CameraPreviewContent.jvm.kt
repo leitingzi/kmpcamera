@@ -1,6 +1,4 @@
-import CameraPreviewController
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -22,8 +20,8 @@ actual fun CameraPreviewContent(controller: CameraPreviewController, modifier: M
         Image(
             bitmap = imageBitmap,
             contentDescription = null,
-            modifier = modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
+            modifier = modifier,
+            contentScale = ContentScale.Crop
         )
     }
 }

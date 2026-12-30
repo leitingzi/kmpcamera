@@ -1,12 +1,13 @@
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import types.CameraLens
 
 /**
  * Platform bridge for camera preview.
  *
  * [start] opens the camera with the requested lens and returns once the preview source is ready;
  * [stop] releases the camera and all native preview resources. Errors during [start] are thrown
- * to the common [CameraPreviewViewModel], which exposes them via [CameraPreviewState.Failed].
+ * to the common [CameraPreviewViewModel], which exposes them via [types.CameraPreviewState.Failed].
  */
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
 expect class CameraPreviewController {
