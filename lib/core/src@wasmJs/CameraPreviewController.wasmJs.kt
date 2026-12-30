@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalWasmJsInterop::class)
+
 import kotlinx.browser.window
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -7,7 +9,6 @@ import org.w3c.dom.mediacapture.MediaStreamConstraints
 import types.CameraLens
 import kotlin.coroutines.resume
 
-@OptIn(ExperimentalWasmJsInterop::class)
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
 actual class CameraPreviewController {
 
@@ -87,12 +88,8 @@ actual class CameraPreviewController {
     }
 }
 
-// Kotlin/Wasm's MediaTrackConstraints builder emits null for every unset optional field,
-// which makes getUserMedia reject with a TypeError (e.g. "advanced" cannot be converted to a sequence).
-@OptIn(ExperimentalWasmJsInterop::class)
 @JsFun("(facing) => ({ video: { facingMode: { ideal: facing } }, audio: false })")
 private external fun cameraConstraints(facing: String): MediaStreamConstraints
 
-@OptIn(ExperimentalWasmJsInterop::class)
 @JsFun("(video) => { const result = video.play(); if (result && typeof result.catch === 'function') result.catch(() => {}); }")
 private external fun playVideo(video: HTMLVideoElement)
