@@ -3,6 +3,7 @@ package org.example.kmpcamera.ui
 import CameraPermissionInterceptor
 import CameraPreviewScreen
 import CameraPreviewViewModel
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -30,24 +31,22 @@ fun CameraScreen() {
 @Composable
 fun CameraPreview() {
     val viewModel = viewModel { CameraPreviewViewModel() }
+    val startConfig = CameraStartConfig(
+        previewFps = IntRange(15, 24)
+    )
 
     Scaffold(
         modifier = Modifier.fillMaxSize()
     ) { contentPadding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(contentPadding)
         ) {
-            CameraPreviewScreen(
-                viewModel = viewModel,
-                modifier = Modifier.fillMaxSize(),
-                startConfig = CameraStartConfig()
-            )
-
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
                     .padding(16.dp)
             ) {
 
@@ -76,6 +75,14 @@ fun CameraPreview() {
                     }
                 }
             }
+
+            CameraPreviewScreen(
+                viewModel = viewModel,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                startConfig = startConfig
+            )
         }
     }
 }

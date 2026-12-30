@@ -16,8 +16,10 @@ actual class CameraPreviewController {
     private var activeVideo: HTMLVideoElement? = null
     private var activeStream: MediaStream? = null
 
-    internal var targetFps: Int = 60
+    internal var previewFpsRange: IntRange = 60..60
         private set
+
+    internal val targetFps: Int get() = previewFpsRange.last
 
     fun attach(video: HTMLVideoElement) {
         if (activeVideo === video) return
@@ -31,13 +33,13 @@ actual class CameraPreviewController {
     }
 
     actual suspend fun start(startConfig: CameraStartConfig) {
-        targetFps = startConfig.previewFps.last
+        previewFpsRange = startConfig.previewFps
 
         val facing = when (startConfig.lens) {
             CameraLens.BACK -> "environment"
             CameraLens.FRONT -> "user"
         }
-        val constraints = cameraConstraints(facing)
+        val constraints = cameraConstraints(facing, previewFpsRange.last)
 
         activeStream?.let(::stopStream)
         activeStream = null
@@ -94,8 +96,8 @@ actual class CameraPreviewController {
     }
 }
 
-@JsFun("(facing) => ({ video: { facingMode: { ideal: facing } }, audio: false })")
-private external fun cameraConstraints(facing: String): MediaStreamConstraints
+@JsFun("(facing, fps) => ({ video: { facingMode: { ideal: facing }, frameRate: { ideal: fps, max: fps }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false })")
+private external fun cameraConstraints(facing: String, fps: Int): MediaStreamConstraints
 
 @JsFun("(video) => { const result = video.play(); if (result && typeof result.catch === 'function') result.catch(() => {}); }")
 private external fun playVideo(video: HTMLVideoElement)
