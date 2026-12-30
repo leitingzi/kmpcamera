@@ -5,7 +5,6 @@ dependencies:
   - $libs.androidx.activity.compose
   - $compose.preview
   - $compose.uiTooling
-  - //lib/core
 
 settings:
   compose: enabled

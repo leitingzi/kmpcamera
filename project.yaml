@@ -5,3 +5,4 @@ modules:
   - app/shared
   - app/wasmJsApp
   - lib/core
+  - lib/permission
