@@ -1,3 +1,21 @@
 product:
   type: kmp/lib
   platforms: [ jvm, android, iosArm64, iosSimulatorArm64, wasmJs ]
+
+dependencies:
+  - $compose.runtime
+  - $compose.foundation
+  - $libs.androidx.lifecycle.viewmodel.compose
+  - $libs.androidx.lifecycle.runtime.compose
+
+dependencies@android: 
+  - $libs.androidx.camera.core
+  - $libs.androidx.camera.camera2
+  - $libs.androidx.camera.lifecycle
+  - $libs.androidx.camera.compose
+
+dependencies@jvm:
+  - $libs.webcam.capture
+
+settings:
+  compose: enabled

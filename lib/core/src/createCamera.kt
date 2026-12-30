@@ -1,1 +1,0 @@
-expect fun createCamera(host: CameraPreviewHost): Camera
