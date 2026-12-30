@@ -1,19 +1,22 @@
-@file:OptIn(ExperimentalWasmJsInterop::class)
+@file:OptIn(ExperimentalWasmJsInterop::class, ExperimentalComposeUiApi::class)
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.*
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.viewinterop.HtmlElementView
 import kotlinx.browser.document
 import kotlinx.coroutines.delay
 import org.jetbrains.skia.Image
 import org.w3c.dom.CanvasRenderingContext2D
 import org.w3c.dom.HTMLCanvasElement
 import org.w3c.dom.HTMLVideoElement
+import org.w3c.dom.HTMLElement
 import kotlin.io.encoding.Base64
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -21,8 +24,56 @@ import kotlin.time.Duration.Companion.milliseconds
 actual fun rememberCameraPreviewController(): CameraPreviewController =
     remember { CameraPreviewController() }
 
+/** Default Web preview mode: native [CameraPreviewVideoContent]. */
 @Composable
 actual fun CameraPreviewContent(controller: CameraPreviewController, modifier: Modifier) {
+    CameraPreviewVideoContent(controller = controller, modifier = modifier)
+}
+
+/**
+ * Video mode: bind the `MediaStream` directly to a visible [HTMLVideoElement] and let the
+ * browser render it natively, without Canvas, Base64 or Skia frame conversions.
+ *
+ * Note: the HTML element lives in a DOM layer above the Compose canvas, so Compose content
+ * drawn over the preview (e.g. text/buttons) will be covered by it. Pointer events are
+ * disabled so Compose UI remains interactive.
+ */
+@Composable
+fun CameraPreviewVideoContent(
+    controller: CameraPreviewController,
+    modifier: Modifier = Modifier,
+) {
+    key(controller) {
+        HtmlElementView(
+            factory = {
+                (document.createElement("video") as HTMLVideoElement).apply {
+                    autoplay = true
+                    muted = true
+                    playsInline = true
+                    style.setProperty("object-fit", "cover")
+                    style.setProperty("pointer-events", "none")
+                }
+            },
+            modifier = modifier,
+            update = { video ->
+                video.style.setProperty("object-fit", "cover")
+                video.style.setProperty("pointer-events", "none")
+                (video.parentElement as? HTMLElement)?.style?.setProperty("pointer-events", "none")
+                controller.attach(video)
+            },
+            onRelease = { controller.release() },
+        )
+    }
+}
+
+/**
+ * Canvas mode: off-screen [HTMLVideoElement] -> HTMLCanvasElement -> [ImageBitmap] -> Compose Canvas.
+ */
+@Composable
+fun CameraPreviewCanvasContent(
+    controller: CameraPreviewController,
+    modifier: Modifier = Modifier,
+) {
     val video = remember {
         (document.createElement("video") as HTMLVideoElement).apply {
             autoplay = true
