@@ -1,6 +1,9 @@
-import com.github.sarxos.webcam.Webcam
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.bytedeco.javacv.OpenCVFrameGrabber
+import org.bytedeco.opencv.opencv_videoio.VideoCapture
+import types.CameraLens
 import types.CameraStartConfig
 import java.awt.image.BufferedImage
 import kotlin.time.Duration.Companion.milliseconds
@@ -10,33 +13,28 @@ actual class CameraPreviewController {
 
     internal val frames = MutableStateFlow<BufferedImage?>(null)
 
-    private var webcam: Webcam? = null
+    /** Bound camera device, exposed so control modules (e.g. //lib/controls) can drive it. */
+    val camera: StateFlow<JvmCameraDevice?>
+        field = MutableStateFlow<JvmCameraDevice?>(null)
+
+    private var device: JvmCameraDevice? = null
     private var captureScope: CoroutineScope? = null
 
     actual suspend fun start(startConfig: CameraStartConfig): Unit = withContext(Dispatchers.IO) {
-        // webcam-capture does not expose lens selection; keep the API uniform by ignoring it.
-        val camera = runCatching { Webcam.getDefault() }.getOrNull()
-            ?: throw IllegalStateException("No camera device available")
+        stop()
 
-        val opened = runCatching {
-            camera.viewSizes.firstOrNull()?.let { camera.viewSize = it }
-            camera.open()
-        }
+        val opened = openCamera(startConfig.lens)
+        device = opened
+        camera.value = opened
 
-        if (opened.isFailure) {
-            throw opened.exceptionOrNull() ?: IllegalStateException("Unable to open camera")
-        }
-
-        webcam = camera
         val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
         captureScope = scope
+        val frameInterval = (1000.0 / startConfig.previewFps.last.toDouble()).milliseconds
         scope.launch {
             while (isActive) {
-                val image = runCatching { camera.image }.getOrNull() ?: break
+                val image = opened.grabImage() ?: break
                 frames.value = image
-
-                val fps = 1000.0 / startConfig.previewFps.last.toDouble()
-                delay(fps.milliseconds)
+                delay(frameInterval)
             }
         }
     }
@@ -44,12 +42,76 @@ actual class CameraPreviewController {
     actual fun stop() {
         captureScope?.cancel()
         captureScope = null
-        try {
-            webcam?.close()
-        } catch (_: Exception) {
-            // Ignore errors while closing the device.
-        }
-        webcam = null
+        device?.release()
+        device = null
+        camera.value = null
         frames.value = null
+    }
+
+    private fun openCamera(lens: CameraLens): JvmCameraDevice {
+        var foundDevice = false
+        var lastError: Throwable? = null
+
+        for (index in candidateIndices(lens)) {
+            if (!isCameraAvailable(index)) {
+                continue
+            }
+            foundDevice = true
+
+            val grabber = OpenCVFrameGrabber(index)
+            try {
+                grabber.start()
+                CameraLogger.info("Camera opened: index=$index, lens=$lens")
+                return JvmCameraDevice(index, grabber)
+            } catch (throwable: Throwable) {
+                lastError = throwable
+                CameraLogger.warn("Failed to open camera at index $index: ${throwable.message}", throwable)
+                runCatching {
+                    grabber.stop()
+                }.onFailure {
+                    CameraLogger.debug("Ignoring camera stop error: ${it.message}", it)
+                }
+
+                runCatching {
+                    grabber.release()
+                }.onFailure {
+                    CameraLogger.debug("Ignoring camera release error: ${it.message}", it)
+                }
+            }
+        }
+
+        if (foundDevice && lastError != null) {
+            throw IllegalStateException("Unable to open camera: ${lastError.message}", lastError)
+        }
+        throw IllegalStateException("No camera device available")
+    }
+
+    private fun candidateIndices(lens: CameraLens): List<Int> {
+        val remaining = (0 until MAX_CAMERA_INDEX).filter { it != 0 && it != 1 }
+        return when (lens) {
+            CameraLens.BACK -> listOf(0, 1) + remaining
+            CameraLens.FRONT -> listOf(1, 0) + remaining
+        }
+    }
+
+    private fun isCameraAvailable(index: Int): Boolean {
+        var capture: VideoCapture? = null
+        return try {
+            capture = VideoCapture(index)
+            capture.isOpened()
+        } catch (throwable: Throwable) {
+            CameraLogger.debug("Camera probe failed at index $index: ${throwable.message}", throwable)
+            false
+        } finally {
+            runCatching {
+                capture?.release()
+            }.onFailure {
+                CameraLogger.debug("Ignoring camera probe release error: ${it.message}", it)
+            }
+        }
+    }
+
+    private companion object {
+        const val MAX_CAMERA_INDEX = 5
     }
 }

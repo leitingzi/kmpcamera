@@ -16,7 +16,8 @@ dependencies@android:
   - $libs.androidx.camera.compose
 
 dependencies@jvm:
-  - $libs.webcam.capture
+  - $libs.javacv
+  - $libs.opencv.platform
 
 settings:
   compose: enabled
