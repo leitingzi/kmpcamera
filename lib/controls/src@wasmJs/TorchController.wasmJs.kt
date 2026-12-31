@@ -25,10 +25,8 @@ import kotlin.coroutines.resume
  */
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
 actual class TorchController internal constructor(private val intent: TorchIntentHolder) {
-    private val stateFlow = MutableStateFlow(TorchState.Unavailable)
-
     actual val state: StateFlow<TorchState>
-        get() = stateFlow
+        field = MutableStateFlow(TorchState.Unavailable)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -52,20 +50,20 @@ actual class TorchController internal constructor(private val intent: TorchInten
         }
 
         this.track = track
-        stateFlow.value = if (torchSetting(track) == 1) TorchState.On else TorchState.Off
+        state.value = if (torchSetting(track) == 1) TorchState.On else TorchState.Off
         CameraLogger.info("Torch controller attached")
 
         setOnEnded(track) { onTrackEnded(track) }
 
         // The camera resets its torch when it restarts; replay the user's choice.
-        if (intent.enabled && stateFlow.value == TorchState.Off) {
+        if (intent.enabled && state.value == TorchState.Off) {
             setTorch(true)
         }
     }
 
     actual fun setTorch(enabled: Boolean) {
         val track = track
-        if (track == null || stateFlow.value == TorchState.Unavailable) {
+        if (track == null || state.value == TorchState.Unavailable) {
             CameraLogger.warn("Cannot set torch: flash unit unavailable")
             return
         }
@@ -87,14 +85,14 @@ actual class TorchController internal constructor(private val intent: TorchInten
                 else -> enabled
             }
             intent.enabled = actual
-            stateFlow.value = if (actual) TorchState.On else TorchState.Off
+            state.value = if (actual) TorchState.On else TorchState.Off
         }
     }
 
     actual fun release() {
         detach()
         scope.cancel()
-        stateFlow.value = TorchState.Unavailable
+        state.value = TorchState.Unavailable
     }
 
     private fun detach() {
@@ -103,7 +101,7 @@ actual class TorchController internal constructor(private val intent: TorchInten
         clearOnEnded(bound)
         applyJob?.cancel()
         applyJob = null
-        stateFlow.value = TorchState.Unavailable
+        state.value = TorchState.Unavailable
     }
 
     private fun onTrackEnded(ended: MediaStreamTrack) {
@@ -112,7 +110,7 @@ actual class TorchController internal constructor(private val intent: TorchInten
         clearOnEnded(ended)
         applyJob?.cancel()
         applyJob = null
-        stateFlow.value = TorchState.Unavailable
+        state.value = TorchState.Unavailable
         CameraLogger.warn("Torch unavailable: video track ended")
     }
 }
