@@ -15,9 +15,7 @@ class CapturedPhoto(
     val width: Int,
     val height: Int,
 ) {
-    val mimeType: String
-        get() = "image/jpeg"
+    val mimeType: String get() = "image/jpeg"
 
-    val sizeBytes: Int
-        get() = bytes.size
+    val sizeBytes: Int get() = bytes.size
 }

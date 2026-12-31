@@ -107,10 +107,7 @@ private fun BufferedImage.toCapturedPhoto(): CapturedPhoto {
         val rgb = BufferedImage(width, height, BufferedImage.TYPE_3BYTE_BGR)
         val graphics = rgb.createGraphics()
         try {
-            graphics.setRenderingHint(
-                RenderingHints.KEY_INTERPOLATION,
-                RenderingHints.VALUE_INTERPOLATION_BILINEAR,
-            )
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
             graphics.drawImage(this, 0, 0, null)
         } finally {
             graphics.dispose()

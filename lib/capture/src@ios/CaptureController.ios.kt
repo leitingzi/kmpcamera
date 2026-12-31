@@ -40,7 +40,7 @@ actual class CaptureController internal constructor() {
         this.photoOutput = output
         state.value = state.value.copy(
             isAvailable = output != null,
-            isCapturing = if (output == null) false else state.value.isCapturing,
+            isCapturing = output != null && state.value.isCapturing,
         )
 
         if (output == null) {
@@ -171,7 +171,9 @@ private fun decodePhoto(bytes: ByteArray): CapturedPhoto {
 
 private fun NSData.toByteArray(): ByteArray {
     val size = length
-    if (size == 0UL) return ByteArray(0)
+    if (size == 0UL) {
+        return ByteArray(0)
+    }
     val result = ByteArray(size.toInt())
     result.usePinned { pinned ->
         memcpy(pinned.addressOf(0), bytes, size)

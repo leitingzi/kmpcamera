@@ -39,12 +39,16 @@ fun rememberCaptureController(
     val latestCallback = rememberUpdatedState(callback)
 
     DisposableEffect(controller) {
-        controller.setCallback(object : PhotoCaptureCallback {
+        val callBack = object : PhotoCaptureCallback {
             override fun onPhotoCaptured(photo: CapturedPhoto) {
                 latestCallback.value?.onPhotoCaptured(photo)
             }
-        })
-        onDispose { controller.setCallback(null) }
+        }
+        controller.setCallback(callBack)
+
+        onDispose {
+            controller.setCallback(null)
+        }
     }
 
     return controller
@@ -52,9 +56,7 @@ fun rememberCaptureController(
 
 /** Platform-specific creation. */
 @Composable
-internal expect fun rememberPlatformCaptureController(
-    previewController: CameraPreviewController,
-): CaptureController
+internal expect fun rememberPlatformCaptureController(previewController: CameraPreviewController): CaptureController
 
 /** Observes the capture state from a composition. */
 @Composable

@@ -73,27 +73,26 @@ actual class CaptureController internal constructor(
         state.value = current.copy(isCapturing = true)
 
         try {
-            imageCapture.takePicture(
-                captureExecutor,
-                object : ImageCapture.OnImageCapturedCallback() {
-                    override fun onCaptureSuccess(image: ImageProxy) {
-                        val photo = try {
-                            image.toCapturedPhoto()
-                        } catch (throwable: Throwable) {
-                            CameraLogger.error("Failed to process captured photo: ${throwable.message}", throwable)
-                            null
-                        } finally {
-                            image.close()
-                        }
-                        finishCapture(photo)
+            val callback = object : ImageCapture.OnImageCapturedCallback() {
+                override fun onCaptureSuccess(image: ImageProxy) {
+                    val photo = try {
+                        image.toCapturedPhoto()
+                    } catch (throwable: Throwable) {
+                        CameraLogger.error("Failed to process captured photo: ${throwable.message}", throwable)
+                        null
+                    } finally {
+                        image.close()
                     }
+                    finishCapture(photo)
+                }
 
-                    override fun onError(exception: ImageCaptureException) {
-                        CameraLogger.error("Photo capture failed: ${exception.message}", exception)
-                        finishCapture(null)
-                    }
-                },
-            )
+                override fun onError(exception: ImageCaptureException) {
+                    CameraLogger.error("Photo capture failed: ${exception.message}", exception)
+                    finishCapture(null)
+                }
+            }
+
+            imageCapture.takePicture(captureExecutor, callback)
         } catch (throwable: Throwable) {
             CameraLogger.error("Failed to start capture: ${throwable.message}", throwable)
             finishCapture(null)
@@ -142,8 +141,12 @@ actual class CaptureController internal constructor(
 private fun ImageProxy.toCapturedPhoto(): CapturedPhoto {
     val bitmap = toBitmap()
     val rotation = imageInfo.rotationDegrees
+
     val rotated = if (rotation != 0) {
-        val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+        val matrix = Matrix().apply {
+            postRotate(rotation.toFloat())
+        }
+
         Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true).also { result ->
             if (result !== bitmap) {
                 bitmap.recycle()

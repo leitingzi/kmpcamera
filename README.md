@@ -2,147 +2,103 @@
 
 A Kotlin Multiplatform camera library. Provides a unified API for camera functionality on **Android**, **iOS**, **Desktop** and **Web**.
 
+## Camera Engines
+
+| Platform | Target | Engine | Implementation | Requirements |
+|---|---|---|---|---|
+| Android | Android | CameraX | Kotlin | Android 7.0+  |
+| iOS | iosArm64 / iosSimulatorArm64 | AVFoundation | Kotlin/Native | iOS 15+  |
+| Desktop | JVM| JavaCV / OpenCV | Kotlin/JVM | JDK 17+ |
+| Web | WasmJs| Web Media API | Kotlin/Wasm + JavaScript | Modern Browser |
+
+> > Modern browsers supporting WebAssembly GC (WasmGC) and Media Capture API, including Chrome 119+, Edge 119+, Firefox 120+, and Safari 18.2+. Requires HTTPS or localhost.
+
 ## Platform Support
 
-| Platform | Engine | Preview | Resolution | Torch | Zoom | Exposure |
-|---|---|---|---|---|---|---|
-| Android | CameraX | ✅ | ✅ | ✅ | ✅ | ✅ |
-| iOS | AVFoundation | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Desktop | JavaCV (OpenCV) | ✅ | ✅ | ⚠️ | ✅ | ❌ |
-| Web | Media Capture API | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ |
+| Feature | Android | iOS | Desktop | Web |
+|---|---|---|---|---|
+| **Camera** | | | | |
+| Camera Enumeration | 📝| 📝| 📝| 📝|
+| Camera Switch | ✅| ✅| ✅| ✅|
+| **Preview** | | | | |
+| Camera Preview | ✅ | ✅ | ✅ | ✅ |
+| Resolution | ✅ | ✅ | ✅ | ✅ |
+| Frame Rate | ✅ | ✅ | ✅ | ✅ |
+| Aspect Ratio | 📝 | 📝 | 📝 | 📝 |
+| Preview Scale | 📝 | 📝 | 📝 | 📝 |
+| Preview Mirror | 📝 | 📝 | 📝 | 📝 |
+| Preview Rotation | 📝 | 📝 | 📝 | 📝 |
+| **Controls** | | | | |
+| Torch | ✅ | ✅ | 🟡 | 🟡 |
+| Zoom | ✅ | ✅ | 🟡 | 🟡 |
+| Exposure | ✅ | ✅ | 🟡 | 🟡 |
+| Focus & Metering | 📝 | 📝 | 📝🟡 | 📝🟡 |
+| Manual Focus | 📝 | 📝 | 📝🟡 | 📝🟡 |
+| Manual Exposure | 📝 | 📝 | 📝🟡 | 📝🟡 |
+| ISO | 📝 | 📝 | 📝🟡 | 📝🟡 |
+| White Balance | 📝 | 📝 | 📝🟡 | 📝🟡 |
+| Flash | 📝 | 📝 | ❌ | 📝🟡|
+| **Output** | | | | |
+| Capture | ✅ | ✅ | ✅ | ✅ |
+| High-res Capture | 📝 | 📝 | 📝🟡 | 📝🟡 |
+| Video Recording | 📝 | 📝 | 📝 | 📝 |
+| Audio Recording | 📝 | 📝 | 📝 | 📝 |
+| Frame Analysis | 📝 | 📝 | 📝 | 📝 |
+| Raw Frame Access | 📝 | 📝 | 📝 | 📝 |
 
-> ⚠️: Depending on the camera backend, this may not be available.
-> Planned features: photo capture, video recording.
+> ✅: Supported.  
+> 🟡: Partially supported or hardware / driver / browser dependent.  
+> 📝: Planned.  
+> ❌: Not supported by the current backend.  
 
 ## Quick Start
 
-Display camera preview and automatically handle permissions.
+### 1. Add dependencies
+
+```toml
+[versions]
+kmpcamera = "x.x.x"
+
+[libraries]
+kmpcamera-core = { module = "io.github.leitingzi:kmpcamera-core", version.ref = "kmpcamera" }
+kmpcamera-permission = { module = "io.github.leitingzi:kmpcamera-permission", version.ref = "kmpcamera" }
+kmpcamera-controls = { module = "io.github.leitingzi:kmpcamera-controls", version.ref = "kmpcamera" }
+kmpcamera-capture = { module = "io.github.leitingzi:kmpcamera-capture", version.ref = "kmpcamera" }
+kmpcamera-record = { module = "io.github.leitingzi:kmpcamera-capture", version.ref = "kmpcamera" }
+kmpcamera-storage = { module = "io.github.leitingzi:kmpcamera-capture", version.ref = "kmpcamera" }
+kmpcamera-analysis = { module = "io.github.leitingzi:kmpcamera-capture", version.ref = "kmpcamera" }
+```
 
 ```kotlin
-@Composable
-fun CameraScreen() {
-    CameraPermissionInterceptor(
-        checkingContent = { Text("Checking camera...") },
-        deniedContent = { Text("Camera permission denied.") },
-        unSupportedContent = { Text("Camera not supported.") },
-        grantedContent = {
-            val cameraScope = rememberCameraPreviewScope()
-            Column {
-                CameraControls(cameraScope)
-                CameraPreviewScreen(cameraScope, Modifier.fillMaxSize())
-            }
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            implementation(libs.kmpcamera.core)
+            implementation(libs.kmpcamera.permission)
+            implementation(libs.kmpcamera.controls)
+            implementation(libs.kmpcamera.capture)
+            implementation(libs.kmpcamera.record)
+            implementation(libs.kmpcamera.storage)
+            implementation(libs.kmpcamera.analysis)
         }
-    )
-}
-```
-
-`rememberCameraPreviewScope` owns the camera session. Use `camera.start()`, `camera.stop()` and `camera.setLens(CameraLens.FRONT)` to control it.
-
-### Preview resolution
-
-Preview resolution is part of `CameraStartConfig` and can also be changed at runtime with
-`camera.setPreviewResolution(PreviewResolution.P1080)`. Changing it restarts an active preview,
-and when the user closes the camera the new resolution is applied on the next start.
-
-```kotlin
-val settingsStore = rememberCameraSettingsStore()
-val settings by settingsStore.settings.collectAsStateWithLifecycle()
-
-val scope = rememberCameraPreviewScope(
-    CameraStartConfig(previewResolution = settings.previewResolution)
-)
-
-// Persists immediately and triggers a preview restart with the new resolution.
-settingsStore.setPreviewResolution(PreviewResolution.P1080)
-```
-
-The app's camera screen also exposes a **Camera Settings** dialog to view and change the
-resolution. The selection is persisted immediately and restored on the next launch:
-
-| Platform | Persistent storage |
-|---|---|
-| Android | `SharedPreferences` (`kmp_camera_settings`) |
-| iOS | `NSUserDefaults` |
-| Desktop (JVM) | `java.util.prefs.Preferences` |
-| Web | `localStorage` (`preview_resolution` key) |
-
-**Selectable range:** `PreviewResolution.AUTO` plus every fixed preset from `P360`
-(640 × 360) to `P4320` (7680 × 4320):
-
-`P360`, `P480`, `P540`, `P720`, `P768`, `P900`, `P1080`, `P1440`, `P1600`, `P2160`, `P2880`, `P4320`.
-
-**Validation rules:**
-
-- `AUTO` must not define width or height; it lets the platform choose (Web omits the
-  resolution constraints, Android/iOS/JVM keep their defaults).
-- Fixed presets must define both width and height, with positive even dimensions, landscape
-  orientation (`width >= height`) and dimensions inside 640 × 360 .. 7680 × 4320.
-- `CameraStartConfig` rejects invalid resolutions, and persisted values are parsed by enum
-  name; a missing, unknown or corrupted stored value falls back to the default
-  `PreviewResolution.DEFAULT`, which is `PreviewResolution.RECOMMENDED` (`P720`, 1280 × 720, HD).
-- All platforms treat the preset as a target/ideal size and fall back to the closest supported
-  size when an exact match is unavailable: Android uses CameraX `ResolutionStrategy`
-  (`CLOSEST_HIGHER_THEN_LOWER`), iOS picks the nearest supported `AVCaptureSession` preset,
-  Desktop requests the frame size from OpenCV and Web uses `getUserMedia` ideal width/height.
-  Resolution changes never fail the session just because a device lacks the exact size.
-
-```kotlin
-@Composable
-fun CameraControls(cameraScope: CameraPreviewScope) {
-    val torch = rememberTorchController(cameraScope.controller)
-    val torchState = rememberTorchState(torch)
-
-    val zoom = rememberZoomController(cameraScope.controller)
-    val zoomState = rememberZoomState(zoom)
-
-    val exposure = rememberExposureController(cameraScope.controller)
-    val exposureState = rememberExposureState(exposure)
-
-   Button(
-        onClick = torch::toggle,
-        enabled = torchState != TorchState.Unavailable
-    ) {
-        Text("Torch: $torchState")
     }
-
-    Slider(
-        value = zoomState.linearZoom,
-        enabled = zoomState.isAvailable,
-        onValueChange = zoom::setLinearZoom
-    )
-
-    // Exposure compensation is expressed in EV; 0 EV means no compensation.
-    Slider(
-        value = exposureState.linearExposure,
-        enabled = exposureState.isAvailable,
-        onValueChange = exposure::setLinearExposure
-    )
 }
 ```
 
-All controllers follow the preview lifecycle. When the preview stops or the camera lacks the capability, the state becomes `Unavailable` and calls are ignored.
+If you use Kotlin Toolchain.
 
-### Low-level preview API
-
-If you only need raw preview:
-
-```kotlin
-@Composable
-fun RawPreview() {
-    val controller = rememberCameraPreviewController()
-
-    LaunchedEffect(controller) {
-        controller.start(CameraStartConfig())
-    }
-
-    CameraPreviewContent(
-        controller = controller,
-        modifier = Modifier.fillMaxSize()
-    )
-}
+```yaml
+dependencies:
+  - libs.kmpcamera.core
+  - libs.kmpcamera.permission
+  - libs.kmpcamera.controls
+  - libs.kmpcamera.capture
+  - libs.kmpcamera.record
+  - libs.kmpcamera.storage
+  - libs.kmpcamera.analysis
 ```
 
-## Platform Setup
+### 2. Platform Settings
 
 Android (`AndroidManifest.xml`):
 
@@ -156,7 +112,49 @@ iOS (`Info.plist`):
 
 ```xml
 <key>NSCameraUsageDescription</key>
-<string>Camera is required for preview</string>
+<string>The app requires access to the camera for functions such as taking photos and recording.</string>
+```
+
+### 3. Camera Preview
+
+Use the `CameraPreviewScreen` to display the camera preview feed.
+You can also use the `CameraPermissionInterceptor` to automatically handle camera permissions.
+
+```kotlin
+@Composable
+fun CameraScreen() {
+    CameraPermissionInterceptor(
+        checkingContent = { Text("Checking camera...") },
+        deniedContent = { Text("Camera permission denied.") },
+        unSupportedContent = { Text("Camera not supported.") },
+        grantedContent = { CameraPreviewScreen() },
+    )
+}
+```
+
+### 4. Camera Control
+
+Use `rememberZoomController()` to control camera zoom. The usage method for the other controllers is the same.
+
+```kotlin
+@Composable
+fun CameraPreview() { 
+    val scope = rememberCameraPreviewScope(startConfig = CameraStartConfig(lens = CameraLens.BACK))
+
+    val zoomController = rememberZoomController(previewController = scope.controller)
+    val zoomState by zoomController.state.collectAsStateWithLifecycle()
+    val zoomSliderState = rememberSliderState(value = zoomState.linearZoom, trackRange = 0f..1f)
+
+    CameraPreviewScreen(scope = scope, modifier = Modifier.fillMaxSize())
+    
+    Slider(
+      state = zoomSliderState,
+      onValueChange = { value ->
+          zoomSliderState.value = value
+          zoomController.setLinearZoom(linearZoom = value)
+      },
+    )
+}
 ```
 
 ## Notes
@@ -168,7 +166,6 @@ iOS (`Info.plist`):
 - **Web zoom:** Uses MediaStream Image Capture zoom track constraints. Support varies by browser and camera. Zoom adjustment preserves the track's other constraints so the camera stream stays alive.
 - **Web torch:** Uses the track’s torch constraint for constant flashlight only (not photo flash). Unavailable if the capability is missing.
 - **Web exposure:** Uses the track’s `exposureCompensation` constraint (in EV). Support varies by browser and camera (mainly Chromium on Android); it stays `Unavailable` when the capability is missing. Other track constraints (zoom, torch, resolution) are preserved.
-
 
 ## Web Camera Test Steps (Edge Remote Debugging)
 
