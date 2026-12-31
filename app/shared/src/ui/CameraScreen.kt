@@ -17,15 +17,19 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import rememberCameraPreviewScope
+import rememberExposureController
 import rememberTorchController
 import rememberZoomController
 import toggle
+import type.ExposureState
 import type.TorchState
 import type.ZoomState
 import types.CameraLens
 import types.CameraPreviewState
 import types.CameraStartConfig
 import types.CameraState
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun CameraScreen() {
@@ -65,17 +69,36 @@ fun CameraPreview() {
         }
     }
 
+    val exposureController = rememberExposureController(camera.controller)
+    val exposureState by exposureController.state.collectAsStateWithLifecycle()
+    val exposureSliderState = rememberSliderState(
+        value = exposureState.linearExposure,
+        trackRange = 0f..1f,
+    )
+
+    LaunchedEffect(exposureState.linearExposure, exposureSliderState.isDragging) {
+        if (!exposureSliderState.isDragging) {
+            exposureSliderState.value = exposureState.linearExposure
+        }
+    }
+
     CameraPreviewLayout(
         cameraState = cameraState,
         torchState = torchState,
         zoomState = zoomState,
         zoomSliderState = zoomSliderState,
+        exposureState = exposureState,
+        exposureSliderState = exposureSliderState,
         onStart = camera::start,
         onStop = camera::stop,
         onToggleTorch = torchController::toggle,
         onZoomChange = { value ->
             zoomSliderState.value = value
             zoomController.setLinearZoom(value)
+        },
+        onExposureChange = { value ->
+            exposureSliderState.value = value
+            exposureController.setLinearExposure(value)
         },
         previewContent = {
             CameraPreviewScreen(
@@ -92,10 +115,13 @@ private fun CameraPreviewLayout(
     torchState: TorchState,
     zoomState: ZoomState,
     zoomSliderState: SliderState,
+    exposureState: ExposureState,
+    exposureSliderState: SliderState,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onToggleTorch: () -> Unit,
     onZoomChange: (Float) -> Unit,
+    onExposureChange: (Float) -> Unit,
     previewContent: @Composable () -> Unit,
 ) {
     Scaffold(
@@ -158,6 +184,24 @@ private fun CameraPreviewLayout(
                     enabled = zoomState.isAvailable,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = if (exposureState.isAvailable) {
+                        "Exposure: ${formatExposure(exposureState.exposureCompensation)} EV"
+                    } else {
+                        "Exposure: Unavailable"
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+
+                Slider(
+                    state = exposureSliderState,
+                    onValueChange = onExposureChange,
+                    enabled = exposureState.isAvailable,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             Box(
@@ -201,6 +245,17 @@ private fun CameraPreviewLayoutPreview() {
         value = zoomState.linearZoom,
         trackRange = 0f..1f,
     )
+    val exposureState = remember {
+        ExposureState(
+            exposureCompensation = 0.5f,
+            minExposureCompensation = -2f,
+            maxExposureCompensation = 2f,
+        )
+    }
+    val exposureSliderState = rememberSliderState(
+        value = exposureState.linearExposure,
+        trackRange = 0f..1f,
+    )
 
     MaterialTheme {
         CameraPreviewLayout(
@@ -211,11 +266,25 @@ private fun CameraPreviewLayoutPreview() {
             torchState = TorchState.Off,
             zoomState = zoomState,
             zoomSliderState = zoomSliderState,
+            exposureState = exposureState,
+            exposureSliderState = exposureSliderState,
             onStart = {},
             onStop = {},
             onToggleTorch = {},
             onZoomChange = { zoomSliderState.value = it },
+            onExposureChange = { exposureSliderState.value = it },
             previewContent = { CameraPreviewPlaceholder() },
         )
     }
+}
+
+private fun formatExposure(ev: Float): String {
+    val tenths = (ev * 10f).roundToInt()
+    val sign = when {
+        tenths > 0 -> "+"
+        tenths < 0 -> "-"
+        else -> ""
+    }
+    val absolute = abs(tenths)
+    return "$sign${absolute / 10}.${absolute % 10}"
 }

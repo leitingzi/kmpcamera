@@ -4,34 +4,33 @@ A Kotlin Multiplatform camera library. Provides a unified API for camera functio
 
 ## Platform Support
 
-| Platform | Engine | Preview | Torch | Zoom |
-|---|---|---|---|---|
-| Android | CameraX | ✅ | ✅ | ✅ |
-| iOS | AVFoundation | ✅ | ✅ | ✅ |
-| Desktop | JavaCV (OpenCV) | ✅ | ⚠️ | ✅ |
-| Web | Media Capture API | ✅ | ⚠️ | ⚠️ |
+| Platform | Engine | Preview | Torch | Zoom | Exposure |
+|---|---|---|---|---|---|
+| Android | CameraX | ✅ | ✅ | ✅ | ✅ |
+| iOS | AVFoundation | ✅ | ✅ | ✅ | ✅ |
+| Desktop | JavaCV (OpenCV) | ✅ | ⚠️ | ✅ | ❌ |
+| Web | Media Capture API | ✅ | ⚠️ | ⚠️ | ⚠️ |
 
 > ⚠️: Depending on the camera backend, this may not be available.
-> Planned features: Exposure control, photo capture, video recording.
+> Planned features: photo capture, video recording.
 
 ## Quick Start
 
-### 1. Camera preview with permission
+Display camera preview and automatically handle permissions.
 
 ```kotlin
 @Composable
 fun CameraScreen() {
-    // The interceptor can automatically process permission requests.
     CameraPermissionInterceptor(
         checkingContent = { Text("Checking camera...") },
-        deniedContent = { Text("Camera permission denied") },
-        unSupportedContent = { Text("Camera not supported") },
+        deniedContent = { Text("Camera permission denied.") },
+        unSupportedContent = { Text("Camera not supported.") },
         grantedContent = {
-            val camera = rememberCameraPreviewScope()
-            CameraPreviewScreen(
-                scope = camera,
-                modifier = Modifier.fillMaxSize()
-            )
+            val cameraScope = rememberCameraPreviewScope()
+            Column {
+                CameraControls(cameraScope)
+                CameraPreviewScreen(cameraScope, Modifier.fillMaxSize())
+            }
         }
     )
 }
@@ -39,18 +38,19 @@ fun CameraScreen() {
 
 `rememberCameraPreviewScope` owns the camera session. Use `camera.start()`, `camera.stop()` and `camera.setLens(CameraLens.FRONT)` to control it.
 
-### 2. Torch and zoom
-
 ```kotlin
 @Composable
-fun CameraControls(camera: CameraPreviewScope) {
-    val torch = rememberTorchController(camera.controller)
+fun CameraControls(cameraScope: CameraPreviewScope) {
+    val torch = rememberTorchController(cameraScope.controller)
     val torchState = rememberTorchState(torch)
 
-    val zoom = rememberZoomController(camera.controller)
+    val zoom = rememberZoomController(cameraScope.controller)
     val zoomState = rememberZoomState(zoom)
 
-    Button(
+    val exposure = rememberExposureController(cameraScope.controller)
+    val exposureState = rememberExposureState(exposure)
+
+   Button(
         onClick = torch::toggle,
         enabled = torchState != TorchState.Unavailable
     ) {
@@ -62,12 +62,19 @@ fun CameraControls(camera: CameraPreviewScope) {
         enabled = zoomState.isAvailable,
         onValueChange = zoom::setLinearZoom
     )
+
+    // Exposure compensation is expressed in EV; 0 EV means no compensation.
+    Slider(
+        value = exposureState.linearExposure,
+        enabled = exposureState.isAvailable,
+        onValueChange = exposure::setLinearExposure
+    )
 }
 ```
 
-Both controllers follow the preview lifecycle. When the preview stops or the camera has no torch/zoom, the state becomes `Unavailable` and calls are ignored.
+All controllers follow the preview lifecycle. When the preview stops or the camera lacks the capability, the state becomes `Unavailable` and calls are ignored.
 
-### 3. Low-level preview API
+### Low-level preview API
 
 If you only need raw preview:
 
@@ -108,9 +115,12 @@ iOS (`Info.plist`):
 
 - **Desktop preview:** Uses JavaCV (`OpenCVFrameGrabber`). `BACK` prefers the first camera, `FRONT` prefers the second and falls back to any available camera. Zoom is applied digitally to preview frames.
 - **Desktop torch:** Works only when the OpenCV backend exposes torch control (e.g. macOS AVFoundation). On Windows/Linux it stays `Unavailable`.
+- **Desktop exposure:** Not supported. OpenCV frame grabbers expose manual exposure in backend-specific units rather than EV compensation, so the controller stays `Unavailable`.
 - **Web preview:** Video mode by default. Place UI outside the preview area. Use `CameraPreviewCanvasContent` on wasmJs for overlay UI..
 - **Web zoom:** Uses MediaStream Image Capture zoom track constraints. Support varies by browser and camera. Zoom adjustment preserves the track's other constraints so the camera stream stays alive.
 - **Web torch:** Uses the track’s torch constraint for constant flashlight only (not photo flash). Unavailable if the capability is missing.
+- **Web exposure:** Uses the track’s `exposureCompensation` constraint (in EV). Support varies by browser and camera (mainly Chromium on Android); it stays `Unavailable` when the capability is missing. Other track constraints (zoom, torch, resolution) are preserved.
+
 
 ## Web Camera Test Steps (Edge Remote Debugging)
 
