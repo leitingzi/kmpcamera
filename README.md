@@ -12,6 +12,7 @@ A Kotlin Multiplatform camera library. Provides a unified API for camera functio
 | Web | Media Capture API | ✅ | ⚠️ | ⚠️ |
 
 > ⚠️: Depending on the camera backend, this may not be available.
+> Planned features: Exposure control, photo capture, video recording.
 
 ## Quick Start
 
@@ -110,3 +111,30 @@ iOS (`Info.plist`):
 - **Web preview:** Video mode by default. Place UI outside the preview area. Use `CameraPreviewCanvasContent` on wasmJs for overlay UI..
 - **Web zoom:** Uses MediaStream Image Capture zoom track constraints. Support varies by browser and camera. Zoom adjustment preserves the track's other constraints so the camera stream stays alive.
 - **Web torch:** Uses the track’s torch constraint for constant flashlight only (not photo flash). Unavailable if the capability is missing.
+
+## Web Camera Test Steps (Edge Remote Debugging)
+
+> For KMPCamera Web target
+
+### Prerequisites
+
+1. Enable **USB Debugging** on Android.
+2. Connect phone & PC via USB data cable, allow debugging on the device.
+3. Prepare Edge on both sides.
+
+### steps
+
+1. Open `edge://inspect/#devices` on PC Edge, enable `Discover USB devices`.
+2. Open the target camera page in mobile Edge.
+3. Find the page entry:
+   - Click `inspect` to launch DevTools.
+   - Use `inspect fallback` if version mismatch causes failure.
+4. Verify camera flow: permission prompt, preview, capture, JS logs in Console.
+5. (Optional) Configure `Port forwarding` to test local [localhost](https://localhost) service.
+
+### Notes
+
+- Camera requires HTTPS or [localhost](https://localhost).
+- Flash / rear camera may have browser-specific limitations.
+- The version warning can be ignored if inspect works normally.
+

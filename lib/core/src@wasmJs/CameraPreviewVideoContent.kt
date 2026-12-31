@@ -23,7 +23,7 @@ fun CameraPreviewVideoContent(
     modifier: Modifier = Modifier,
 ) {
     key(controller) {
-        HtmlElementView<HTMLVideoElement>(
+        HtmlElementView(
             factory = {
                 (document.createElement("video") as HTMLVideoElement).apply {
                     autoplay = true

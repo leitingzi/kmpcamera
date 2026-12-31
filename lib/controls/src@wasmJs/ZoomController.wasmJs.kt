@@ -14,8 +14,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.w3c.dom.mediacapture.MediaStreamTrack
+import track.TrackControl
+import track.TrackControlBinding
 import type.ZoomState
 import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -33,6 +36,7 @@ actual class ZoomController internal constructor(private val intent: ZoomIntentH
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private var track: MediaStreamTrack? = null
+    private var binding: TrackControlBinding? = null
     private var step: Float = 0f
     private var applyJob: Job? = null
 
@@ -66,9 +70,8 @@ actual class ZoomController internal constructor(private val intent: ZoomIntentH
             minZoomRatio = min.toFloat(),
             maxZoomRatio = max.toFloat(),
         )
+        binding = TrackControl.acquire(track) { onTrackEnded(track) }
         CameraLogger.info("Zoom controller attached")
-
-        setOnEnded(track) { onTrackEnded(track) }
 
         // The camera resets its zoom when it restarts; replay the user's choice.
         intent.zoomRatio?.let { ratio ->
@@ -78,8 +81,9 @@ actual class ZoomController internal constructor(private val intent: ZoomIntentH
 
     actual fun setZoomRatio(ratio: Float) {
         val track = track
+        val binding = binding
         val current = state.value
-        if (track == null || !current.isAvailable) {
+        if (track == null || binding == null || !current.isAvailable) {
             CameraLogger.warn("Cannot set zoom: camera does not support zoom")
             return
         }
@@ -99,7 +103,7 @@ actual class ZoomController internal constructor(private val intent: ZoomIntentH
 
         // Coalesce rapid slider updates: do not start a second applyConstraints while one is running.
         if (applyJob?.isActive == true) return
-        applyJob = scope.launch { applyPending(track) }
+        applyJob = scope.launch { applyPending(track, binding) }
     }
 
     actual fun setLinearZoom(linearZoom: Float) {
@@ -120,11 +124,11 @@ actual class ZoomController internal constructor(private val intent: ZoomIntentH
         state.value = ZoomState.Unavailable
     }
 
-    private suspend fun applyPending(boundTrack: MediaStreamTrack) {
+    private suspend fun applyPending(boundTrack: MediaStreamTrack, binding: TrackControlBinding) {
         while (true) {
             val target = pendingRatio ?: return
 
-            val applied = applyZoom(boundTrack, target.toDouble())
+            val applied = binding.withConstraintLock { applyZoom(boundTrack, target.toDouble()) }
             if (this.track !== boundTrack) return
 
             val isLatest = pendingRatio == target
@@ -149,10 +153,11 @@ actual class ZoomController internal constructor(private val intent: ZoomIntentH
     }
 
     private fun detach() {
-        val bound = track ?: return
+        track ?: return
         track = null
         pendingRatio = null
-        clearOnEnded(bound)
+        binding?.release()
+        binding = null
         applyJob?.cancel()
         applyJob = null
         state.value = ZoomState.Unavailable
@@ -162,7 +167,8 @@ actual class ZoomController internal constructor(private val intent: ZoomIntentH
         if (track !== ended) return
         track = null
         pendingRatio = null
-        clearOnEnded(ended)
+        binding?.release()
+        binding = null
         applyJob?.cancel()
         applyJob = null
         state.value = ZoomState.Unavailable
@@ -257,16 +263,6 @@ private external fun applyZoomConstraint(track: MediaStreamTrack, ratio: Double,
 private suspend fun applyZoom(track: MediaStreamTrack, ratio: Double): Boolean =
     suspendCancellableCoroutine { continuation ->
         applyZoomConstraint(track, ratio) { applied ->
-            if (continuation.isActive) continuation.resume(applied)
+            continuation.resume(applied)
         }
     }
-
-@JsFun("""(track, onEnded) => {
-    track.onended = () => onEnded();
-}""")
-private external fun setOnEnded(track: MediaStreamTrack, onEnded: () -> Unit)
-
-@JsFun("""(track) => {
-    track.onended = null;
-}""")
-private external fun clearOnEnded(track: MediaStreamTrack)

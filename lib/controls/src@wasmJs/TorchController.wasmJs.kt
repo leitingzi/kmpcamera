@@ -4,16 +4,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import org.w3c.dom.mediacapture.MediaStreamTrack
+import track.TrackControl
+import track.TrackControlBinding
 import type.TorchState
 import kotlin.coroutines.resume
 
@@ -31,6 +27,7 @@ actual class TorchController internal constructor(private val intent: TorchInten
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private var track: MediaStreamTrack? = null
+    private var binding: TrackControlBinding? = null
     private var applyJob: Job? = null
 
     /** Binds to the video track currently used by the preview session. */
@@ -51,9 +48,8 @@ actual class TorchController internal constructor(private val intent: TorchInten
 
         this.track = track
         state.value = if (torchSetting(track) == 1) TorchState.On else TorchState.Off
+        binding = TrackControl.acquire(track) { onTrackEnded(track) }
         CameraLogger.info("Torch controller attached")
-
-        setOnEnded(track) { onTrackEnded(track) }
 
         // The camera resets its torch when it restarts; replay the user's choice.
         if (intent.enabled && state.value == TorchState.Off) {
@@ -63,7 +59,8 @@ actual class TorchController internal constructor(private val intent: TorchInten
 
     actual fun setTorch(enabled: Boolean) {
         val track = track
-        if (track == null || state.value == TorchState.Unavailable) {
+        val binding = binding
+        if (track == null || binding == null || state.value == TorchState.Unavailable) {
             CameraLogger.warn("Cannot set torch: flash unit unavailable")
             return
         }
@@ -72,7 +69,8 @@ actual class TorchController internal constructor(private val intent: TorchInten
 
         applyJob?.cancel()
         applyJob = scope.launch {
-            val applied = applyTorch(track, enabled)
+            val applied = binding.withConstraintLock { applyTorch(track, enabled) }
+            ensureActive()
             if (!applied) {
                 CameraLogger.error("Failed to set torch: device rejected the request")
                 return@launch
@@ -96,9 +94,10 @@ actual class TorchController internal constructor(private val intent: TorchInten
     }
 
     private fun detach() {
-        val bound = track ?: return
+        track ?: return
         track = null
-        clearOnEnded(bound)
+        binding?.release()
+        binding = null
         applyJob?.cancel()
         applyJob = null
         state.value = TorchState.Unavailable
@@ -107,7 +106,8 @@ actual class TorchController internal constructor(private val intent: TorchInten
     private fun onTrackEnded(ended: MediaStreamTrack) {
         if (track !== ended) return
         track = null
-        clearOnEnded(ended)
+        binding?.release()
+        binding = null
         applyJob?.cancel()
         applyJob = null
         state.value = TorchState.Unavailable
@@ -194,16 +194,6 @@ private external fun applyTorchConstraint(track: MediaStreamTrack, enabled: Bool
 private suspend fun applyTorch(track: MediaStreamTrack, enabled: Boolean): Boolean =
     suspendCancellableCoroutine { continuation ->
         applyTorchConstraint(track, enabled) { applied ->
-            if (continuation.isActive) continuation.resume(applied)
+            continuation.resume(applied)
         }
     }
-
-@JsFun("""(track, onEnded) => {
-    track.onended = () => onEnded();
-}""")
-private external fun setOnEnded(track: MediaStreamTrack, onEnded: () -> Unit)
-
-@JsFun("""(track) => {
-    track.onended = null;
-}""")
-private external fun clearOnEnded(track: MediaStreamTrack)

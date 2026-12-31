@@ -62,7 +62,7 @@ actual class CameraPreviewController {
 
         activeStream = stream
         val videoTracks = stream.getVideoTracks()
-        videoTrack.value = if (videoTracks.length > 0) videoTracks.get(0) else null
+        videoTrack.value = if (videoTracks.length > 0) videoTracks[0] else null
         activeVideo?.let { bindVideo(it, stream) }
     }
 
@@ -75,7 +75,7 @@ actual class CameraPreviewController {
 
     private suspend fun requestStream(constraints: MediaStreamConstraints): MediaStream? =
         suspendCancellableCoroutine { continuation ->
-            @Suppress("UNUSED_VARIABLE")
+            @Suppress("UNUSED_VARIABLE", "unused")
             val ignored = window.navigator.mediaDevices.getUserMedia(constraints).then(
                 onFulfilled = { stream ->
                     if (continuation.isActive) continuation.resume(stream)
