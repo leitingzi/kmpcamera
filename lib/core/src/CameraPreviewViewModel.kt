@@ -9,13 +9,19 @@ import types.CameraLens
 import types.CameraPreviewState
 import types.CameraStartConfig
 import types.CameraState
+import types.PreviewResolution
 
 class CameraPreviewViewModel(
     initialConfig: CameraStartConfig = CameraStartConfig(),
 ): ViewModel() {
 
     val state: StateFlow<CameraState>
-        field = MutableStateFlow(value = CameraState())
+        field = MutableStateFlow(
+            value = CameraState(
+                lens = initialConfig.lens,
+                previewResolution = initialConfig.previewResolution,
+            )
+        )
 
     private var controller: CameraPreviewController? = null
     private var previewJob: Job? = null
@@ -69,7 +75,10 @@ class CameraPreviewViewModel(
         this.startConfig = startConfig
 
         updateState {
-            copy(lens = startConfig.lens)
+            copy(
+                lens = startConfig.lens,
+                previewResolution = startConfig.previewResolution,
+            )
         }
 
         CameraLogger.info("Start config updated: $startConfig")
@@ -96,10 +105,13 @@ class CameraPreviewViewModel(
         val config = startConfig
 
         updateState {
-            copy(lens = config.lens)
+            copy(
+                lens = config.lens,
+                previewResolution = config.previewResolution,
+            )
         }
 
-        CameraLogger.info("Starting preview, lens=${state.value.lens}")
+        CameraLogger.info("Starting preview, lens=${state.value.lens}, resolution=${state.value.previewResolution}")
 
         previewJob = viewModelScope.launch {
             controllerLock.withLock {
@@ -121,7 +133,7 @@ class CameraPreviewViewModel(
                         copy(previewState = CameraPreviewState.Active)
                     }
 
-                    CameraLogger.info("Preview started, lens=${state.value.lens}")
+                    CameraLogger.info("Preview started, lens=${state.value.lens}, resolution=${state.value.previewResolution}")
 
                     awaitCancellation()
                 } catch (e: CancellationException) {
@@ -191,6 +203,32 @@ class CameraPreviewViewModel(
         }
 
         CameraLogger.info("Switching lens: $previousLens -> $lens")
+
+        val wasRunning = previewJob?.isActive == true
+        if (wasRunning) {
+            stopInternal()
+            start()
+        }
+    }
+
+    fun setPreviewResolution(resolution: PreviewResolution) {
+        require(resolution.isValid) {
+            "Unsupported preview resolution: $resolution"
+        }
+
+        val previousResolution = state.value.previewResolution
+        if (previousResolution == resolution) {
+            CameraLogger.debug("Preview resolution unchanged: $resolution")
+            return
+        }
+
+        startConfig = startConfig.copy(previewResolution = resolution)
+
+        updateState {
+            copy(previewResolution = resolution)
+        }
+
+        CameraLogger.info("Switching preview resolution: $previousResolution -> $resolution")
 
         val wasRunning = previewJob?.isActive == true
         if (wasRunning) {

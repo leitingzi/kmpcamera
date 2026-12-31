@@ -23,7 +23,7 @@ abstract class Logger {
         emit(level, defaultTag, message, throwable)
     }
 
-    private fun emit(level: LogLevel, tag: String, message: String, throwable: Throwable?) {
+    protected open fun emit(level: LogLevel, tag: String, message: String, throwable: Throwable?) {
         if (level.priority < this.level.priority) {
             return
         }

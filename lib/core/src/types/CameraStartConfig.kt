@@ -2,10 +2,12 @@ package types
 
 data class CameraStartConfig(
     val lens: CameraLens = CameraLens.BACK,
-    val previewFps: IntRange = IntRange(15, 24)
+    val previewFps: IntRange = IntRange(15, 24),
+    val previewResolution: PreviewResolution = PreviewResolution.DEFAULT,
 ) {
     init {
         checkPreviewFps()
+        checkPreviewResolution()
     }
 
     private fun checkPreviewFps() {
@@ -27,6 +29,15 @@ data class CameraStartConfig(
 
         require(previewFps.last <= 240) {
             "previewFps maximum must not exceed 240"
+        }
+    }
+
+    private fun checkPreviewResolution() {
+        require(previewResolution.isValid) {
+            "previewResolution must be AUTO or a fixed resolution with even, landscape " +
+                "dimensions within ${PreviewResolution.MIN_WIDTH}x${PreviewResolution.MIN_HEIGHT}" +
+                "..${PreviewResolution.MAX_WIDTH}x${PreviewResolution.MAX_HEIGHT}, " +
+                "got $previewResolution"
         }
     }
 }

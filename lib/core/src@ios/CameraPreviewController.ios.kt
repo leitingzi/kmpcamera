@@ -7,6 +7,8 @@ import platform.AVFoundation.*
 import platform.CoreMedia.CMTimeMake
 import types.CameraLens
 import types.CameraStartConfig
+import types.PreviewResolution
+import kotlin.math.abs
 
 @OptIn(ExperimentalForeignApi::class)
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
@@ -54,7 +56,13 @@ actual class CameraPreviewController {
 
             if (canAddInput(input)) {
                 addInput(input)
-                sessionPreset = AVCaptureSessionPresetHigh
+            }
+
+            // Pick the supported capture preset closest to the requested resolution. AUTO keeps
+            // the high-quality default instead of constraining the capture session.
+            val targetPreset = resolveSessionPreset(this, startConfig.previewResolution)
+            if (canSetSessionPreset(targetPreset)) {
+                sessionPreset = targetPreset
             }
 
             commitConfiguration()
@@ -74,4 +82,41 @@ actual class CameraPreviewController {
         session.stopRunning()
         session.inputs.filterIsInstance<AVCaptureInput>().forEach { session.removeInput(it) }
     }
+}
+
+private data class PresetSize(val width: Int, val height: Int)
+
+private val IOS_SESSION_PRESETS = listOf(
+    AVCaptureSessionPreset352x288 to PresetSize(352, 288),
+    AVCaptureSessionPreset640x480 to PresetSize(640, 480),
+    AVCaptureSessionPreset1280x720 to PresetSize(1280, 720),
+    AVCaptureSessionPreset1920x1080 to PresetSize(1920, 1080),
+    AVCaptureSessionPreset3840x2160 to PresetSize(3840, 2160),
+)
+
+private fun resolveSessionPreset(
+    session: AVCaptureSession,
+    resolution: PreviewResolution,
+): String {
+    if (resolution.isAuto) {
+        return AVCaptureSessionPresetHigh
+    }
+
+    val targetWidth = resolution.width ?: return AVCaptureSessionPresetHigh
+    val targetHeight = resolution.height ?: return AVCaptureSessionPresetHigh
+    val targetArea = targetWidth.toLong() * targetHeight.toLong()
+
+    val best = IOS_SESSION_PRESETS
+        .filter { (preset, _) -> session.canSetSessionPreset(preset) }
+        .minByOrNull { (_, size) ->
+            val area = size.width.toLong() * size.height.toLong()
+            val areaDelta = abs(area - targetArea)
+            val dimensionDelta =
+                abs(size.width - targetWidth).toLong() + abs(size.height - targetHeight).toLong()
+            areaDelta * 1000L + dimensionDelta
+        }
+
+    return best?.first
+        ?: AVCaptureSessionPresetHigh.takeIf { session.canSetSessionPreset(it) }
+        ?: session.sessionPreset
 }

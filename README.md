@@ -4,12 +4,12 @@ A Kotlin Multiplatform camera library. Provides a unified API for camera functio
 
 ## Platform Support
 
-| Platform | Engine | Preview | Torch | Zoom | Exposure |
-|---|---|---|---|---|---|
-| Android | CameraX | ✅ | ✅ | ✅ | ✅ |
-| iOS | AVFoundation | ✅ | ✅ | ✅ | ✅ |
-| Desktop | JavaCV (OpenCV) | ✅ | ⚠️ | ✅ | ❌ |
-| Web | Media Capture API | ✅ | ⚠️ | ⚠️ | ⚠️ |
+| Platform | Engine | Preview | Resolution | Torch | Zoom | Exposure |
+|---|---|---|---|---|---|---|
+| Android | CameraX | ✅ | ✅ | ✅ | ✅ | ✅ |
+| iOS | AVFoundation | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Desktop | JavaCV (OpenCV) | ✅ | ✅ | ⚠️ | ✅ | ❌ |
+| Web | Media Capture API | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ |
 
 > ⚠️: Depending on the camera backend, this may not be available.
 > Planned features: photo capture, video recording.
@@ -37,6 +37,54 @@ fun CameraScreen() {
 ```
 
 `rememberCameraPreviewScope` owns the camera session. Use `camera.start()`, `camera.stop()` and `camera.setLens(CameraLens.FRONT)` to control it.
+
+### Preview resolution
+
+Preview resolution is part of `CameraStartConfig` and can also be changed at runtime with
+`camera.setPreviewResolution(PreviewResolution.P1080)`. Changing it restarts an active preview,
+and when the user closes the camera the new resolution is applied on the next start.
+
+```kotlin
+val settingsStore = rememberCameraSettingsStore()
+val settings by settingsStore.settings.collectAsStateWithLifecycle()
+
+val scope = rememberCameraPreviewScope(
+    CameraStartConfig(previewResolution = settings.previewResolution)
+)
+
+// Persists immediately and triggers a preview restart with the new resolution.
+settingsStore.setPreviewResolution(PreviewResolution.P1080)
+```
+
+The app's camera screen also exposes a **Camera Settings** dialog to view and change the
+resolution. The selection is persisted immediately and restored on the next launch:
+
+| Platform | Persistent storage |
+|---|---|
+| Android | `SharedPreferences` (`kmp_camera_settings`) |
+| iOS | `NSUserDefaults` |
+| Desktop (JVM) | `java.util.prefs.Preferences` |
+| Web | `localStorage` (`preview_resolution` key) |
+
+**Selectable range:** `PreviewResolution.AUTO` plus every fixed preset from `P360`
+(640 × 360) to `P4320` (7680 × 4320):
+
+`P360`, `P480`, `P540`, `P720`, `P768`, `P900`, `P1080`, `P1440`, `P1600`, `P2160`, `P2880`, `P4320`.
+
+**Validation rules:**
+
+- `AUTO` must not define width or height; it lets the platform choose (Web omits the
+  resolution constraints, Android/iOS/JVM keep their defaults).
+- Fixed presets must define both width and height, with positive even dimensions, landscape
+  orientation (`width >= height`) and dimensions inside 640 × 360 .. 7680 × 4320.
+- `CameraStartConfig` rejects invalid resolutions, and persisted values are parsed by enum
+  name; a missing, unknown or corrupted stored value falls back to the default
+  `PreviewResolution.DEFAULT`, which is `PreviewResolution.RECOMMENDED` (`P720`, 1280 × 720, HD).
+- All platforms treat the preset as a target/ideal size and fall back to the closest supported
+  size when an exact match is unavailable: Android uses CameraX `ResolutionStrategy`
+  (`CLOSEST_HIGHER_THEN_LOWER`), iOS picks the nearest supported `AVCaptureSession` preset,
+  Desktop requests the frame size from OpenCV and Web uses `getUserMedia` ideal width/height.
+  Resolution changes never fail the session just because a device lacks the exact size.
 
 ```kotlin
 @Composable

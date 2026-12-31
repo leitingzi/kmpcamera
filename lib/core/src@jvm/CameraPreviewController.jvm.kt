@@ -5,6 +5,7 @@ import org.bytedeco.javacv.OpenCVFrameGrabber
 import org.bytedeco.opencv.opencv_videoio.VideoCapture
 import types.CameraLens
 import types.CameraStartConfig
+import types.PreviewResolution
 import java.awt.image.BufferedImage
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -23,7 +24,7 @@ actual class CameraPreviewController {
     actual suspend fun start(startConfig: CameraStartConfig): Unit = withContext(Dispatchers.IO) {
         stop()
 
-        val opened = openCamera(startConfig.lens)
+        val opened = openCamera(startConfig.lens, startConfig.previewResolution)
         device = opened
         camera.value = opened
 
@@ -48,7 +49,7 @@ actual class CameraPreviewController {
         frames.value = null
     }
 
-    private fun openCamera(lens: CameraLens): JvmCameraDevice {
+    private fun openCamera(lens: CameraLens, resolution: PreviewResolution): JvmCameraDevice {
         var foundDevice = false
         var lastError: Throwable? = null
 
@@ -60,8 +61,9 @@ actual class CameraPreviewController {
 
             val grabber = OpenCVFrameGrabber(index)
             try {
+                applyResolution(grabber, resolution)
                 grabber.start()
-                CameraLogger.info("Camera opened: index=$index, lens=$lens")
+                CameraLogger.info("Camera opened: index=$index, lens=$lens, resolution=$resolution")
                 return JvmCameraDevice(index, grabber)
             } catch (throwable: Throwable) {
                 lastError = throwable
@@ -84,6 +86,26 @@ actual class CameraPreviewController {
             throw IllegalStateException("Unable to open camera: ${lastError.message}", lastError)
         }
         throw IllegalStateException("No camera device available")
+    }
+
+    private fun applyResolution(grabber: OpenCVFrameGrabber, resolution: PreviewResolution) {
+        val width = resolution.width
+        val height = resolution.height
+        if (width == null || height == null) {
+            return
+        }
+
+        // The backend treats these as requested capture dimensions and picks the closest
+        // supported size; ignore failures so the camera still opens in AUTO-like behaviour.
+        runCatching {
+            grabber.setImageWidth(width)
+            grabber.setImageHeight(height)
+        }.onFailure {
+            CameraLogger.warn(
+                "Failed to request preview resolution ${width}x$height: ${it.message}",
+                it,
+            )
+        }
     }
 
     private fun candidateIndices(lens: CameraLens): List<Int> {

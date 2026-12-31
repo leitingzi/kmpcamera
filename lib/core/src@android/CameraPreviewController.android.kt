@@ -1,8 +1,11 @@
 import android.content.Context
 import android.hardware.camera2.CaptureRequest
 import android.util.Range
+import android.util.Size
 import androidx.camera.camera2.interop.camera2Interop
 import androidx.camera.core.*
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.lifecycle.LifecycleOwner
@@ -29,7 +32,25 @@ actual class CameraPreviewController(
         val provider = ProcessCameraProvider.awaitInstance(appContext)
         cameraProvider = provider
 
-        val preview = Preview.Builder().build().apply {
+        val resolution = startConfig.previewResolution
+        val preview = Preview.Builder().apply {
+            val width = resolution.width
+            val height = resolution.height
+            if (width != null && height != null) {
+                // Treat the preset as a target and fall back to the closest supported size when
+                // the device cannot deliver the exact resolution.
+                setResolutionSelector(
+                    ResolutionSelector.Builder()
+                        .setResolutionStrategy(
+                            ResolutionStrategy(
+                                Size(width, height),
+                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                            )
+                        )
+                        .build()
+                )
+            }
+        }.build().apply {
             setSurfaceProvider { request ->
                 surfaceRequests.value = request
             }

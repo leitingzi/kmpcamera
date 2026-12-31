@@ -46,7 +46,11 @@ actual class CameraPreviewController {
             CameraLens.BACK -> "environment"
             CameraLens.FRONT -> "user"
         }
-        val constraints = cameraConstraints(facing, previewFpsRange.last)
+        val constraints = cameraConstraints(
+            facing = facing,
+            fps = previewFpsRange.last,
+            resolution = startConfig.previewResolution,
+        )
 
         activeStream?.let(::stopStream)
         activeStream = null
@@ -110,7 +114,7 @@ actual class CameraPreviewController {
 private fun cameraConstraints(
     facing: String,
     fps: Int,
-    resolution: PreviewResolution = PreviewResolution.RECOMMENDED,
+    resolution: PreviewResolution,
 ): MediaStreamConstraints = cameraConstraintsJs(facing, fps, resolution.width, resolution.height)
 
 @JsFun("(facing, fps, width, height) => ({ video: { facingMode: { ideal: facing }, frameRate: { ideal: fps, max: fps }, ...(width && height ? { width: { ideal: width }, height: { ideal: height } } : {}) }, audio: false })")

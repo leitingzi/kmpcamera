@@ -10,13 +10,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import rememberCameraPreviewScope
+import rememberCameraSettingsStore
 import rememberExposureController
 import rememberTorchController
 import rememberZoomController
@@ -28,6 +31,7 @@ import types.CameraLens
 import types.CameraPreviewState
 import types.CameraStartConfig
 import types.CameraState
+import types.PreviewResolution
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -44,10 +48,15 @@ fun CameraScreen() {
 
 @Composable
 fun CameraPreview() {
-    val startConfig = remember {
+    val settingsStore = rememberCameraSettingsStore()
+    val settings by settingsStore.settings.collectAsStateWithLifecycle()
+    var showSettings by remember { mutableStateOf(false) }
+
+    val startConfig = remember(settings.previewResolution) {
         CameraStartConfig(
             lens = CameraLens.BACK,
             previewFps = IntRange(15, 24),
+            previewResolution = settings.previewResolution,
         )
     }
     val camera = rememberCameraPreviewScope(startConfig = startConfig)
@@ -84,6 +93,7 @@ fun CameraPreview() {
 
     CameraPreviewLayout(
         cameraState = cameraState,
+        previewResolution = settings.previewResolution,
         torchState = torchState,
         zoomState = zoomState,
         zoomSliderState = zoomSliderState,
@@ -91,6 +101,7 @@ fun CameraPreview() {
         exposureSliderState = exposureSliderState,
         onStart = camera::start,
         onStop = camera::stop,
+        onOpenSettings = { showSettings = true },
         onToggleTorch = torchController::toggle,
         onZoomChange = { value ->
             zoomSliderState.value = value
@@ -107,11 +118,20 @@ fun CameraPreview() {
             )
         },
     )
+
+    if (showSettings) {
+        PreviewResolutionSettingsDialog(
+            selectedResolution = settings.previewResolution,
+            onSelectResolution = settingsStore::setPreviewResolution,
+            onDismiss = { showSettings = false },
+        )
+    }
 }
 
 @Composable
 private fun CameraPreviewLayout(
     cameraState: CameraState,
+    previewResolution: PreviewResolution,
     torchState: TorchState,
     zoomState: ZoomState,
     zoomSliderState: SliderState,
@@ -119,6 +139,7 @@ private fun CameraPreviewLayout(
     exposureSliderState: SliderState,
     onStart: () -> Unit,
     onStop: () -> Unit,
+    onOpenSettings: () -> Unit,
     onToggleTorch: () -> Unit,
     onZoomChange: (Float) -> Unit,
     onExposureChange: (Float) -> Unit,
@@ -156,6 +177,22 @@ private fun CameraPreviewLayout(
                     Button(onClick = onStop) {
                         Text("Close Camera")
                     }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(onClick = onOpenSettings) {
+                        Text("Camera Settings")
+                    }
+
+                    Text(
+                        text = "Preview Resolution: ${previewResolution.displayName}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -263,6 +300,7 @@ private fun CameraPreviewLayoutPreview() {
                 lens = CameraLens.BACK,
                 previewState = CameraPreviewState.Active,
             ),
+            previewResolution = PreviewResolution.RECOMMENDED,
             torchState = TorchState.Off,
             zoomState = zoomState,
             zoomSliderState = zoomSliderState,
@@ -270,6 +308,7 @@ private fun CameraPreviewLayoutPreview() {
             exposureSliderState = exposureSliderState,
             onStart = {},
             onStop = {},
+            onOpenSettings = {},
             onToggleTorch = {},
             onZoomChange = { zoomSliderState.value = it },
             onExposureChange = { exposureSliderState.value = it },

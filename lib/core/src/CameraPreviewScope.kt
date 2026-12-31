@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import types.CameraLens
 import types.CameraStartConfig
 import types.CameraState
+import types.PreviewResolution
 
 /**
  * Single entry point for a camera preview session: owns the common [CameraPreviewViewModel]
@@ -23,6 +24,8 @@ class CameraPreviewScope internal constructor(
     fun start() = viewModel.start()
     fun stop() = viewModel.stop()
     fun setLens(lens: CameraLens) = viewModel.setLens(lens)
+    fun setPreviewResolution(resolution: PreviewResolution) =
+        viewModel.setPreviewResolution(resolution)
 }
 
 /** Creates and binds a preview scope whose lifetime follows this composition. */
