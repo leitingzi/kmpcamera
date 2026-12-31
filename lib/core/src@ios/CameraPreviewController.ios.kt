@@ -97,7 +97,7 @@ private val IOS_SESSION_PRESETS = listOf(
 private fun resolveSessionPreset(
     session: AVCaptureSession,
     resolution: PreviewResolution,
-): String {
+): AVCaptureSessionPreset {
     if (resolution.isAuto) {
         return AVCaptureSessionPresetHigh
     }
@@ -107,8 +107,8 @@ private fun resolveSessionPreset(
     val targetArea = targetWidth.toLong() * targetHeight.toLong()
 
     val best = IOS_SESSION_PRESETS
-        .filter { (preset, _) -> session.canSetSessionPreset(preset) }
-        .minByOrNull { (_, size) ->
+        .filter { [preset, _] -> session.canSetSessionPreset(preset) }
+        .minByOrNull { [_, size] ->
             val area = size.width.toLong() * size.height.toLong()
             val areaDelta = abs(area - targetArea)
             val dimensionDelta =
