@@ -1,0 +1,7 @@
+product: js/app
+
+dependencies:
+  - $compose.ui
+
+settings:
+  compose: enabled
