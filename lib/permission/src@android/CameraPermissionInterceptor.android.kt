@@ -1,10 +1,8 @@
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 
@@ -16,13 +14,16 @@ actual fun CameraPermissionInterceptor(
     deniedContent: @Composable BoxScope.() -> Unit,
     unSupportedContent: @Composable BoxScope.() -> Unit,
 ) {
-    var state by remember { mutableStateOf(CameraPermissionState.Checking) }
-
     val context = LocalContext.current
+
+    var state by remember { mutableStateOf(CameraPermissionState.Checking) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
+
+        CameraLogger.debug( "Permission request result: granted=$granted")
+
         state = if (granted) {
             CameraPermissionState.Granted
         } else {
@@ -31,28 +32,32 @@ actual fun CameraPermissionInterceptor(
     }
 
     LaunchedEffect(Unit) {
+
+        CameraLogger.debug( "Starting camera permission check")
+
         if (!CameraPermissionHandler.isSupported(context)) {
+            CameraLogger.warn("Camera is not supported on this device")
             state = CameraPermissionState.Unsupported
             return@LaunchedEffect
         }
 
         if (CameraPermissionHandler.hasPermission(context)) {
+            CameraLogger.debug("Camera permission already granted")
             state = CameraPermissionState.Granted
             return@LaunchedEffect
         }
 
+        CameraLogger.debug("Camera permission not granted, launching permission request")
+
         permissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
-    Box(
+    CameraPermissionContent(
         modifier = modifier,
-        contentAlignment = Alignment.Center
-    ) {
-        when (state) {
-            CameraPermissionState.Checking -> checkingContent()
-            CameraPermissionState.Granted -> grantedContent()
-            CameraPermissionState.Denied -> deniedContent()
-            CameraPermissionState.Unsupported -> unSupportedContent()
-        }
-    }
+        state = state,
+        checkingContent = checkingContent,
+        grantedContent = grantedContent,
+        deniedContent = deniedContent,
+        unSupportedContent = unSupportedContent,
+    )
 }

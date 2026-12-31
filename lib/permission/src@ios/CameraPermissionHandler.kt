@@ -10,22 +10,38 @@ import platform.AVFoundation.requestAccessForMediaType
 object CameraPermissionHandler {
 
     fun isSupported(): Boolean {
-        return AVCaptureDevice.defaultDeviceWithMediaType(AVMediaTypeVideo) != null
+        val supported = AVCaptureDevice.defaultDeviceWithMediaType(AVMediaTypeVideo) != null
+        CameraLogger.debug("Camera device available: $supported")
+        return supported
     }
 
     fun requestPermission(onResult: (Boolean) -> Unit) {
-        when (AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeVideo)) {
-            AVAuthorizationStatusAuthorized -> onResult(true)
+        val status = AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeVideo)
+        CameraLogger.debug("Camera authorization status: $status")
+
+        when (status) {
+            AVAuthorizationStatusAuthorized -> {
+                CameraLogger.debug("Camera permission already authorized")
+                onResult(true)
+            }
 
             AVAuthorizationStatusNotDetermined -> {
+                CameraLogger.debug("Requesting camera permission")
                 AVCaptureDevice.requestAccessForMediaType(AVMediaTypeVideo) { granted ->
+                    CameraLogger.debug("Camera access request result: granted=$granted")
                     onResult(granted)
                 }
             }
 
-            AVAuthorizationStatusDenied, AVAuthorizationStatusRestricted -> onResult(false)
+            AVAuthorizationStatusDenied, AVAuthorizationStatusRestricted -> {
+                CameraLogger.warn("Camera permission denied or restricted by the system")
+                onResult(false)
+            }
 
-            else -> onResult(false)
+            else -> {
+                CameraLogger.warn("Unknown camera authorization status: $status")
+                onResult(false)
+            }
         }
     }
 

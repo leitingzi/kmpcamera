@@ -17,8 +17,40 @@ object CameraPermissionHandler {
         return if (permissionGranted) true else null
     }
 
+    private suspend fun hasAvailableCamera(): Boolean {
+        if (!isCameraAPISupported()) {
+            CameraLogger.warn("Media Capture API is not supported in this browser")
+            return false
+        }
+
+        return suspendCancellableCoroutine { continuation ->
+            val _ = window.navigator.mediaDevices.enumerateDevices().then(
+                onFulfilled = { devices ->
+                    val available = (0 until devices.length).any { index ->
+                        devices[index]?.kind == MediaDeviceKind.VIDEOINPUT
+                    }
+
+                    CameraLogger.debug("Video input devices available: $available")
+
+                    if (continuation.isActive) {
+                        continuation.resume(available)
+                    }
+                    null
+                },
+                onRejected = {
+                    CameraLogger.warn("Failed to enumerate media devices")
+                    if (continuation.isActive) {
+                        continuation.resume(false)
+                    }
+                    null
+                }
+            )
+        }
+    }
+
     suspend fun requestPermission(onResult: (Boolean) -> Unit) {
         if (!isSupported()) {
+            CameraLogger.warn("No available camera found")
             onResult(false)
             return
         }
@@ -34,15 +66,18 @@ object CameraPermissionHandler {
                 onFulfilled = { stream ->
                     stream.getTracks().toList().forEach { it.stop() }
                     permissionGranted = true
+                    CameraLogger.debug("Camera permission granted")
                     onResult(true)
                     null
                 },
                 onRejected = {
+                    CameraLogger.warn("Camera permission request rejected")
                     onResult(false)
                     null
                 }
             )
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            CameraLogger.error("Failed to request camera permission: ${t.message}", throwable = t)
             onResult(false)
         }
     }
@@ -57,30 +92,3 @@ private fun isCameraAPISupported(): Boolean = js(
     )
     """
 )
-
-private suspend fun hasAvailableCamera(): Boolean {
-    if (!isCameraAPISupported()) {
-        return false
-    }
-
-    return suspendCancellableCoroutine { continuation ->
-        val _ = window.navigator.mediaDevices.enumerateDevices().then(
-            onFulfilled = { devices ->
-                val available = (0 until devices.length).any { index ->
-                    devices[index]?.kind == MediaDeviceKind.VIDEOINPUT
-                }
-
-                if (continuation.isActive) {
-                    continuation.resume(available)
-                }
-                null
-            },
-            onRejected = {
-                if (continuation.isActive) {
-                    continuation.resume(false)
-                }
-                null
-            }
-        )
-    }
-}

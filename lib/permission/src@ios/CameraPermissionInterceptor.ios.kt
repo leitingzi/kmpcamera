@@ -1,7 +1,5 @@
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 
 @Composable
@@ -14,33 +12,19 @@ actual fun CameraPermissionInterceptor(
 ) {
     var state by remember { mutableStateOf(CameraPermissionState.Checking) }
 
-    LaunchedEffect(Unit) {
-        if (!CameraPermissionHandler.isSupported()) {
-            state = CameraPermissionState.Unsupported
-            return@LaunchedEffect
-        }
-        if (CameraPermissionHandler.hasPermission()) {
-            state = CameraPermissionState.Granted
-            return@LaunchedEffect
-        }
-        CameraPermissionHandler.requestPermission { granted ->
-            state = if (granted) {
-                CameraPermissionState.Granted
-            } else {
-                CameraPermissionState.Denied
-            }
-        }
-    }
+    CameraPermissionCheckEffect(
+        isSupported = { CameraPermissionHandler.isSupported() },
+        hasPermission = { CameraPermissionHandler.hasPermission() },
+        requestPermission = { onResult -> CameraPermissionHandler.requestPermission(onResult) },
+        onStateChange = { state = it },
+    )
 
-    Box(
+    CameraPermissionContent(
         modifier = modifier,
-        contentAlignment = Alignment.Center
-    ) {
-        when (state) {
-            CameraPermissionState.Checking -> checkingContent()
-            CameraPermissionState.Granted -> grantedContent()
-            CameraPermissionState.Denied -> deniedContent()
-            CameraPermissionState.Unsupported -> unSupportedContent()
-        }
-    }
+        state = state,
+        checkingContent = checkingContent,
+        grantedContent = grantedContent,
+        deniedContent = deniedContent,
+        unSupportedContent = unSupportedContent,
+    )
 }
