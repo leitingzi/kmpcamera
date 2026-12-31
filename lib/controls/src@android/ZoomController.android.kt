@@ -89,7 +89,6 @@ actual class ZoomController internal constructor(
     }
 
     actual fun setLinearZoom(linearZoom: Float) {
-        val camera = camera
         val current = state.value
         if (camera == null || !current.isAvailable) {
             CameraLogger.warn("Cannot set zoom: camera does not support zoom")
@@ -97,23 +96,10 @@ actual class ZoomController internal constructor(
         }
 
         val clamped = linearZoom.coerceIn(0f, 1f)
+        // Convert with the same ratio-linear mapping as [ZoomState.linearZoom]; CameraX's
+        // setLinearZoom is linear in crop scale, so it would snap back to a different position.
         val ratio = current.minZoomRatio + clamped * (current.maxZoomRatio - current.minZoomRatio)
-        CameraLogger.info("Setting linear zoom: $clamped (ratio $ratio)")
-        intent.zoomRatio = ratio
-
-        try {
-            val future = camera.cameraControl.setLinearZoom(clamped)
-            val listener: Runnable = {
-                try {
-                    future.get()
-                } catch (throwable: Throwable) {
-                    CameraLogger.error("Failed to set linear zoom: ${throwable.message}", throwable)
-                }
-            }
-            future.addListener(listener, ContextCompat.getMainExecutor(context))
-        } catch (throwable: Throwable) {
-            CameraLogger.error("Failed to set linear zoom: ${throwable.message}", throwable)
-        }
+        setZoomRatio(ratio)
     }
 
     actual fun release() {

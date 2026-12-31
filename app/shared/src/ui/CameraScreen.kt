@@ -2,26 +2,28 @@ package org.example.kmpcamera.ui
 
 import CameraPermissionInterceptor
 import CameraPreviewScreen
-import type.TorchState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import rememberCameraPreviewScope
 import rememberTorchController
 import rememberZoomController
 import toggle
+import type.TorchState
+import type.ZoomState
 import types.CameraLens
+import types.CameraPreviewState
 import types.CameraStartConfig
+import types.CameraState
 
 @Composable
 fun CameraScreen() {
@@ -50,7 +52,50 @@ fun CameraPreview() {
 
     val zoomController = rememberZoomController(camera.controller)
     val zoomState by zoomController.state.collectAsStateWithLifecycle()
+    val zoomSliderState = rememberSliderState(
+        value = zoomState.linearZoom,
+        trackRange = 0f..1f,
+    )
 
+    LaunchedEffect(zoomState.linearZoom, zoomSliderState.isDragging) {
+        if (!zoomSliderState.isDragging) {
+            zoomSliderState.value = zoomState.linearZoom
+        }
+    }
+
+    CameraPreviewLayout(
+        cameraState = cameraState,
+        torchState = torchState,
+        zoomState = zoomState,
+        zoomSliderState = zoomSliderState,
+        onStart = camera::start,
+        onStop = camera::stop,
+        onToggleTorch = torchController::toggle,
+        onZoomChange = { value ->
+            zoomSliderState.value = value
+            zoomController.setLinearZoom(value)
+        },
+        previewContent = {
+            CameraPreviewScreen(
+                scope = camera,
+                modifier = Modifier.fillMaxSize()
+            )
+        },
+    )
+}
+
+@Composable
+private fun CameraPreviewLayout(
+    cameraState: CameraState,
+    torchState: TorchState,
+    zoomState: ZoomState,
+    zoomSliderState: SliderState,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    onToggleTorch: () -> Unit,
+    onZoomChange: (Float) -> Unit,
+    previewContent: @Composable () -> Unit,
+) {
     Scaffold(
         modifier = Modifier.fillMaxSize()
     ) { contentPadding ->
@@ -75,11 +120,11 @@ fun CameraPreview() {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Button(onClick = camera::start) {
+                    Button(onClick = onStart) {
                         Text("Start Camera")
                     }
 
-                    Button(onClick = camera::stop) {
+                    Button(onClick = onStop) {
                         Text("Close Camera")
                     }
                 }
@@ -87,7 +132,7 @@ fun CameraPreview() {
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Button(
-                    onClick = torchController::toggle,
+                    onClick = onToggleTorch,
                     enabled = torchState != TorchState.Unavailable
                 ) {
                     Text("Torch: $torchState")
@@ -105,20 +150,69 @@ fun CameraPreview() {
                 )
 
                 Slider(
-                    value = zoomState.linearZoom,
-                    onValueChange = zoomController::setLinearZoom,
+                    state = zoomSliderState,
+                    onValueChange = onZoomChange,
                     enabled = zoomState.isAvailable,
-                    valueRange = 0f..1f,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            CameraPreviewScreen(
-                scope = camera,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-            )
+            ) {
+                previewContent()
+            }
         }
+    }
+}
+
+@Composable
+private fun CameraPreviewPlaceholder() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "Camera Preview",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun CameraPreviewLayoutPreview() {
+    val zoomState = remember {
+        ZoomState(
+            zoomRatio = 1.5f,
+            minZoomRatio = 1f,
+            maxZoomRatio = 4f,
+        )
+    }
+    val zoomSliderState = rememberSliderState(
+        value = zoomState.linearZoom,
+        trackRange = 0f..1f,
+    )
+
+    MaterialTheme {
+        CameraPreviewLayout(
+            cameraState = CameraState(
+                lens = CameraLens.BACK,
+                previewState = CameraPreviewState.Active,
+            ),
+            torchState = TorchState.Off,
+            zoomState = zoomState,
+            zoomSliderState = zoomSliderState,
+            onStart = {},
+            onStop = {},
+            onToggleTorch = {},
+            onZoomChange = { zoomSliderState.value = it },
+            previewContent = { CameraPreviewPlaceholder() },
+        )
     }
 }
