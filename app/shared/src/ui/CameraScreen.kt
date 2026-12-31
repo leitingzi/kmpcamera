@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import rememberCameraPreviewScope
 import rememberTorchController
+import rememberZoomController
 import toggle
 import types.CameraLens
 import types.CameraStartConfig
@@ -45,6 +47,9 @@ fun CameraPreview() {
 
     val torchController = rememberTorchController(camera.controller)
     val torchState by torchController.state.collectAsStateWithLifecycle()
+
+    val zoomController = rememberZoomController(camera.controller)
+    val zoomState by zoomController.state.collectAsStateWithLifecycle()
 
     Scaffold(
         modifier = Modifier.fillMaxSize()
@@ -87,6 +92,25 @@ fun CameraPreview() {
                 ) {
                     Text("Torch: $torchState")
                 }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = if (zoomState.isAvailable) {
+                        "Zoom: ${zoomState.zoomRatio}x"
+                    } else {
+                        "Zoom: Unavailable"
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+
+                Slider(
+                    value = zoomState.linearZoom,
+                    onValueChange = zoomController::setLinearZoom,
+                    enabled = zoomState.isAvailable,
+                    valueRange = 0f..1f,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             CameraPreviewScreen(

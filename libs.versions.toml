@@ -24,6 +24,3 @@ androidx-camera-compose = { module = "androidx.camera:camera-compose", version.r
 javacv = { module = "org.bytedeco:javacv", version.ref = "javacv" }
 opencv-platform = { module = "org.bytedeco:opencv-platform", version.ref = "opencv" }
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
-
-[bundles]
-androidx-camera = ["androidx-camera-core", "androidx-camera-camera2", "androidx-camera-lifecycle", "androidx-camera-compose"]
