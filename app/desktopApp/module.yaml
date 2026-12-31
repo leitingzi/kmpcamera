@@ -1,5 +1,8 @@
 product: jvm/app
 
+apply:
+  - //mirrors.module-template.yaml
+
 dependencies:
   - //app/shared
   - $compose.ui

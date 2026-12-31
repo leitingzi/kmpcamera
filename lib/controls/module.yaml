@@ -2,6 +2,9 @@ product:
   type: kmp/lib
   platforms: [ android, iosArm64, iosSimulatorArm64, jvm, wasmJs ]
 
+apply:
+  - //mirrors.module-template.yaml
+
 dependencies:
   - //lib/core
   - //lib/logger
