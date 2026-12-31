@@ -16,6 +16,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import org.w3c.dom.mediacapture.MediaStreamTrack
 import type.ZoomState
 import kotlin.coroutines.resume
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -36,6 +37,9 @@ actual class ZoomController internal constructor(private val intent: ZoomIntentH
     private var track: MediaStreamTrack? = null
     private var step: Float = 0f
     private var applyJob: Job? = null
+
+    /** Latest requested ratio waiting to be applied; only one `applyConstraints` runs at a time. */
+    private var pendingRatio: Float? = null
 
     /** Binds to the video track currently used by the preview session. */
     fun attach(track: MediaStreamTrack?) {
@@ -88,25 +92,16 @@ actual class ZoomController internal constructor(private val intent: ZoomIntentH
             ratio.coerceIn(current.minZoomRatio, current.maxZoomRatio)
         }
         val quantized = quantize(clamped, current.minZoomRatio, current.maxZoomRatio, step)
-        CameraLogger.info("Setting zoom ratio: $quantized")
-        intent.zoomRatio = quantized
-        applyJob?.cancel()
-        applyJob = scope.launch {
-            val applied = applyZoom(track, quantized.toDouble())
-            if (!applied) {
-                CameraLogger.error("Failed to set zoom ratio: $quantized")
-                return@launch
-            }
-            if (this@ZoomController.track !== track) return@launch
+        if (quantized == pendingRatio) return
+        if (pendingRatio == null && abs(quantized - current.zoomRatio) < ZOOM_EPSILON) return
 
-            val actual = zoomSetting(track)
-            val latest = stateFlow.value
-            if (!latest.isAvailable) return@launch
-            val reported = (if (actual.isNaN()) quantized else actual.toFloat())
-                .coerceIn(latest.minZoomRatio, latest.maxZoomRatio)
-            intent.zoomRatio = reported
-            stateFlow.value = latest.copy(zoomRatio = reported)
-        }
+        CameraLogger.info("Setting zoom ratio: $quantized")
+        pendingRatio = quantized
+        intent.zoomRatio = quantized
+
+        // Coalesce rapid slider updates: do not start a second applyConstraints while one is running.
+        if (applyJob?.isActive == true) return
+        applyJob = scope.launch { applyPending(track) }
     }
 
     actual fun setLinearZoom(linearZoom: Float) {
@@ -127,9 +122,38 @@ actual class ZoomController internal constructor(private val intent: ZoomIntentH
         stateFlow.value = ZoomState.Unavailable
     }
 
+    private suspend fun applyPending(boundTrack: MediaStreamTrack) {
+        while (true) {
+            val target = pendingRatio ?: return
+
+            val applied = applyZoom(boundTrack, target.toDouble())
+            if (this.track !== boundTrack) return
+
+            val isLatest = pendingRatio == target
+            if (isLatest) pendingRatio = null
+            if (!applied) {
+                pendingRatio = null
+                CameraLogger.error("Failed to set zoom ratio: $target")
+                return
+            }
+            // A newer request arrived while this one was in flight; apply it next.
+            if (!isLatest) continue
+
+            val actual = zoomSetting(boundTrack)
+            val latest = stateFlow.value
+            if (!latest.isAvailable) return
+            val reported = (if (actual.isNaN()) target else actual.toFloat())
+                .coerceIn(latest.minZoomRatio, latest.maxZoomRatio)
+            intent.zoomRatio = reported
+            stateFlow.value = latest.copy(zoomRatio = reported)
+            return
+        }
+    }
+
     private fun detach() {
         val bound = track ?: return
         track = null
+        pendingRatio = null
         clearOnEnded(bound)
         applyJob?.cancel()
         applyJob = null
@@ -139,6 +163,7 @@ actual class ZoomController internal constructor(private val intent: ZoomIntentH
     private fun onTrackEnded(ended: MediaStreamTrack) {
         if (track !== ended) return
         track = null
+        pendingRatio = null
         clearOnEnded(ended)
         applyJob?.cancel()
         applyJob = null
@@ -167,6 +192,8 @@ internal actual fun rememberPlatformZoomController(
     return controller
 }
 
+private const val ZOOM_EPSILON = 1e-3f
+
 private fun quantize(value: Float, min: Float, max: Float, step: Float): Float {
     if (step <= 0f) return value
     val steps = ((value - min) / step).roundToInt()
@@ -190,7 +217,34 @@ private external fun zoomSetting(track: MediaStreamTrack): Double
 
 @JsFun("""(track, ratio, onResult) => {
     try {
-        const promise = track.applyConstraints({ advanced: [{ zoom: ratio }] });
+        // applyConstraints replaces the whole constraint set, so keep the track's current
+        // resolution/frame rate and other advanced constraints (e.g. torch) to avoid forcing
+        // the browser to reconfigure and restart the camera just to change zoom.
+        const current = track && typeof track.getConstraints === 'function'
+            ? track.getConstraints()
+            : null;
+        const next = {};
+        if (current && typeof current === 'object') {
+            for (const key of Object.keys(current)) {
+                if (key === 'advanced' || key === 'zoom') continue;
+                next[key] = current[key];
+            }
+        }
+        const advanced = [];
+        if (current && Array.isArray(current.advanced)) {
+            for (const entry of current.advanced) {
+                if (!entry || typeof entry !== 'object') continue;
+                const copy = {};
+                for (const key of Object.keys(entry)) {
+                    if (key !== 'zoom') copy[key] = entry[key];
+                }
+                if (Object.keys(copy).length > 0) advanced.push(copy);
+            }
+        }
+        advanced.push({ zoom: ratio });
+        next.advanced = advanced;
+
+        const promise = track.applyConstraints(next);
         if (promise && typeof promise.then === 'function') {
             promise.then(() => onResult(true), () => onResult(false));
         } else {

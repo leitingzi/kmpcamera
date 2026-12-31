@@ -154,7 +154,34 @@ private external fun torchSetting(track: MediaStreamTrack): Int
 
 @JsFun("""(track, enabled, onResult) => {
     try {
-        const promise = track.applyConstraints({ advanced: [{ torch: enabled }] });
+        // applyConstraints replaces the whole constraint set, so keep the track's current
+        // resolution/frame rate and other advanced constraints (e.g. zoom) to avoid forcing
+        // the browser to reconfigure and restart the camera just to toggle the torch.
+        const current = track && typeof track.getConstraints === 'function'
+            ? track.getConstraints()
+            : null;
+        const next = {};
+        if (current && typeof current === 'object') {
+            for (const key of Object.keys(current)) {
+                if (key === 'advanced' || key === 'torch') continue;
+                next[key] = current[key];
+            }
+        }
+        const advanced = [];
+        if (current && Array.isArray(current.advanced)) {
+            for (const entry of current.advanced) {
+                if (!entry || typeof entry !== 'object') continue;
+                const copy = {};
+                for (const key of Object.keys(entry)) {
+                    if (key !== 'torch') copy[key] = entry[key];
+                }
+                if (Object.keys(copy).length > 0) advanced.push(copy);
+            }
+        }
+        advanced.push({ torch: enabled });
+        next.advanced = advanced;
+
+        const promise = track.applyConstraints(next);
         if (promise && typeof promise.then === 'function') {
             promise.then(() => onResult(true), () => onResult(false));
         } else {
