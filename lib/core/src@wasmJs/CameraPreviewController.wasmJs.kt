@@ -2,10 +2,13 @@
 
 import kotlinx.browser.window
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.w3c.dom.HTMLVideoElement
 import org.w3c.dom.mediacapture.MediaStream
 import org.w3c.dom.mediacapture.MediaStreamConstraints
+import org.w3c.dom.mediacapture.MediaStreamTrack
 import types.CameraLens
 import types.CameraStartConfig
 import types.PreviewResolution
@@ -15,6 +18,10 @@ import kotlin.coroutines.resume
 actual class CameraPreviewController {
     private var activeVideo: HTMLVideoElement? = null
     private var activeStream: MediaStream? = null
+
+    /** Video track of the active stream, exposed so control modules (e.g. //lib/controls) can drive it. */
+    val videoTrack: StateFlow<MediaStreamTrack?>
+        field = MutableStateFlow<MediaStreamTrack?>(null)
 
     internal var previewFpsRange: IntRange = 60..60
         private set
@@ -43,6 +50,7 @@ actual class CameraPreviewController {
 
         activeStream?.let(::stopStream)
         activeStream = null
+        videoTrack.value = null
 
         val stream = try {
             requestStream(constraints)
@@ -53,12 +61,15 @@ actual class CameraPreviewController {
         } ?: throw IllegalStateException("Camera permission denied or unavailable")
 
         activeStream = stream
+        val videoTracks = stream.getVideoTracks()
+        videoTrack.value = if (videoTracks.length > 0) videoTracks.get(0) else null
         activeVideo?.let { bindVideo(it, stream) }
     }
 
     actual fun stop() {
         activeStream?.let(::stopStream)
         activeStream = null
+        videoTrack.value = null
         activeVideo?.let(::stopPreview)
     }
 
