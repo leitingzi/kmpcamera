@@ -1,8 +1,8 @@
 modules:
-  - app/JsApp
   - app/androidApp
   - app/desktopApp
   - app/iosApp
+  - app/jsApp
   - app/shared
   - app/wasmJsApp
   - lib/capture
