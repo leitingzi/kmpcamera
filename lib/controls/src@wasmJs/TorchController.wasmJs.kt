@@ -13,12 +13,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.js.JsAny
-import kotlin.js.JsArray
-import kotlin.js.JsBoolean
-import kotlin.js.definedExternally
-import kotlin.js.toBoolean
-import kotlin.js.unsafeCast
 import org.w3c.dom.mediacapture.MediaStreamTrack
 import type.TorchState
 import kotlin.coroutines.resume
@@ -56,10 +50,10 @@ actual class TorchController internal constructor(private val intent: TorchInten
         }
 
         this.track = track
-        state.value = if (torchSetting(track) == true) TorchState.On else TorchState.Off
+        state.value = if (torchSetting(track) == 1) TorchState.On else TorchState.Off
         CameraLogger.info("Torch controller attached")
 
-        track.onended = { onTrackEnded(track) }
+        setOnEnded(track) { onTrackEnded(track) }
 
         // The camera resets its torch when it restarts; replay the user's choice.
         if (intent.enabled && state.value == TorchState.Off) {
@@ -85,7 +79,11 @@ actual class TorchController internal constructor(private val intent: TorchInten
             }
             if (this@TorchController.track !== track) return@launch
 
-            val actual = torchSetting(track) ?: enabled
+            val actual = when (torchSetting(track)) {
+                1 -> true
+                0 -> false
+                else -> enabled
+            }
             intent.enabled = actual
             state.value = if (actual) TorchState.On else TorchState.Off
         }
@@ -100,7 +98,7 @@ actual class TorchController internal constructor(private val intent: TorchInten
     private fun detach() {
         val bound = track ?: return
         track = null
-        bound.onended = null
+        clearOnEnded(bound)
         applyJob?.cancel()
         applyJob = null
         state.value = TorchState.Unavailable
@@ -109,7 +107,7 @@ actual class TorchController internal constructor(private val intent: TorchInten
     private fun onTrackEnded(ended: MediaStreamTrack) {
         if (track !== ended) return
         track = null
-        ended.onended = null
+        clearOnEnded(ended)
         applyJob?.cancel()
         applyJob = null
         state.value = TorchState.Unavailable
@@ -137,52 +135,75 @@ internal actual fun rememberPlatformTorchController(
     return controller
 }
 
-private external interface TorchCapabilities : JsAny {
-    val torch: JsAny?
-        get() = definedExternally
-}
+@JsFun("""(track) => {
+    const caps = track && typeof track.getCapabilities === 'function' ? track.getCapabilities() : null;
+    const torch = caps ? caps.torch : undefined;
+    if (Array.isArray(torch)) return torch.includes(true) && torch.includes(false);
+    return torch === true;
+}""")
+private external fun hasControllableTorch(track: MediaStreamTrack): Boolean
 
-private external interface TorchSettings : JsAny {
-    val torch: Boolean?
-        get() = definedExternally
-}
+@JsFun("""(track) => {
+    const settings = track && typeof track.getSettings === 'function' ? track.getSettings() : null;
+    if (settings && typeof settings.torch === 'boolean') return settings.torch ? 1 : 0;
+    return -1;
+}""")
+private external fun torchSetting(track: MediaStreamTrack): Int
 
-private fun hasControllableTorch(track: MediaStreamTrack): Boolean {
-    val torch = track.getCapabilities().unsafeCast<TorchCapabilities>().torch ?: return false
-    if (torch is JsArray<*>) {
-        val values = torch.unsafeCast<JsArray<JsAny?>>()
-        var hasOn = false
-        var hasOff = false
-        for (index in 0 until values.length) {
-            val value = values[index]
-            if (value !is JsBoolean) continue
-            if (value.toBoolean()) hasOn = true else hasOff = true
+@JsFun("""(track, enabled, onResult) => {
+    try {
+        // applyConstraints replaces the whole constraint set, so keep the track's current
+        // resolution/frame rate and other advanced constraints (e.g. zoom) to avoid forcing
+        // the browser to reconfigure and restart the camera just to toggle the torch.
+        const current = track && typeof track.getConstraints === 'function'
+            ? track.getConstraints()
+            : null;
+        const next = {};
+        if (current && typeof current === 'object') {
+            for (const key of Object.keys(current)) {
+                if (key === 'advanced' || key === 'torch') continue;
+                next[key] = current[key];
+            }
         }
-        return hasOn && hasOff
-    }
-    return torch is JsBoolean && torch.toBoolean()
-}
+        const advanced = [];
+        if (current && Array.isArray(current.advanced)) {
+            for (const entry of current.advanced) {
+                if (!entry || typeof entry !== 'object') continue;
+                const copy = {};
+                for (const key of Object.keys(entry)) {
+                    if (key !== 'torch') copy[key] = entry[key];
+                }
+                if (Object.keys(copy).length > 0) advanced.push(copy);
+            }
+        }
+        advanced.push({ torch: enabled });
+        next.advanced = advanced;
 
-private fun torchSetting(track: MediaStreamTrack): Boolean? =
-    track.getSettings().unsafeCast<TorchSettings>().torch
+        const promise = track.applyConstraints(next);
+        if (promise && typeof promise.then === 'function') {
+            promise.then(() => onResult(true), () => onResult(false));
+        } else {
+            onResult(true);
+        }
+    } catch (error) {
+        onResult(false);
+    }
+}""")
+private external fun applyTorchConstraint(track: MediaStreamTrack, enabled: Boolean, onResult: (Boolean) -> Unit)
 
-private suspend fun applyTorch(track: MediaStreamTrack, enabled: Boolean): Boolean {
-    val promise = try {
-        track.applyConstraints(track.constraintsWithTorch(enabled))
-    } catch (_: Throwable) {
-        return false
+private suspend fun applyTorch(track: MediaStreamTrack, enabled: Boolean): Boolean =
+    suspendCancellableCoroutine { continuation ->
+        applyTorchConstraint(track, enabled) { applied ->
+            if (continuation.isActive) continuation.resume(applied)
+        }
     }
-    return suspendCancellableCoroutine { continuation ->
-        @Suppress("UNUSED_VARIABLE")
-        val ignored = promise.then(
-            onFulfilled = {
-                if (continuation.isActive) continuation.resume(true)
-                null
-            },
-            onRejected = {
-                if (continuation.isActive) continuation.resume(false)
-                null
-            },
-        )
-    }
-}
+
+@JsFun("""(track, onEnded) => {
+    track.onended = () => onEnded();
+}""")
+private external fun setOnEnded(track: MediaStreamTrack, onEnded: () -> Unit)
+
+@JsFun("""(track) => {
+    track.onended = null;
+}""")
+private external fun clearOnEnded(track: MediaStreamTrack)

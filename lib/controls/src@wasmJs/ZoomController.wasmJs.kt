@@ -13,9 +13,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.js.JsAny
-import kotlin.js.definedExternally
-import kotlin.js.unsafeCast
 import org.w3c.dom.mediacapture.MediaStreamTrack
 import type.ZoomState
 import kotlin.coroutines.resume
@@ -53,10 +50,9 @@ actual class ZoomController internal constructor(private val intent: ZoomIntentH
             return
         }
 
-        val zoom = track.getCapabilities().unsafeCast<ZoomCapabilities>().zoom
-        val min = zoom?.min ?: Double.NaN
-        val max = zoom?.max ?: Double.NaN
-        val rangeStep = zoom?.step ?: Double.NaN
+        val min = zoomCapability(track, "min")
+        val max = zoomCapability(track, "max")
+        val rangeStep = zoomCapability(track, "step")
         if (min.isNaN() || max.isNaN() || max <= min) {
             CameraLogger.warn("Zoom unavailable: camera does not support zoom")
             return
@@ -64,7 +60,7 @@ actual class ZoomController internal constructor(private val intent: ZoomIntentH
 
         this.track = track
         step = if (rangeStep.isNaN() || rangeStep <= 0.0) 0f else rangeStep.toFloat()
-        val current = (zoomSetting(track) ?: min).coerceIn(min, max)
+        val current = zoomSetting(track).let { if (it.isNaN()) min else it.coerceIn(min, max) }
         state.value = ZoomState(
             zoomRatio = current.toFloat(),
             minZoomRatio = min.toFloat(),
@@ -72,7 +68,7 @@ actual class ZoomController internal constructor(private val intent: ZoomIntentH
         )
         CameraLogger.info("Zoom controller attached")
 
-        track.onended = { onTrackEnded(track) }
+        setOnEnded(track) { onTrackEnded(track) }
 
         // The camera resets its zoom when it restarts; replay the user's choice.
         intent.zoomRatio?.let { ratio ->
@@ -144,7 +140,7 @@ actual class ZoomController internal constructor(private val intent: ZoomIntentH
             val actual = zoomSetting(boundTrack)
             val latest = state.value
             if (!latest.isAvailable) return
-            val reported = (actual ?: target).toFloat()
+            val reported = (if (actual.isNaN()) target else actual.toFloat())
                 .coerceIn(latest.minZoomRatio, latest.maxZoomRatio)
             intent.zoomRatio = reported
             state.value = latest.copy(zoomRatio = reported)
@@ -156,7 +152,7 @@ actual class ZoomController internal constructor(private val intent: ZoomIntentH
         val bound = track ?: return
         track = null
         pendingRatio = null
-        bound.onended = null
+        clearOnEnded(bound)
         applyJob?.cancel()
         applyJob = null
         state.value = ZoomState.Unavailable
@@ -166,7 +162,7 @@ actual class ZoomController internal constructor(private val intent: ZoomIntentH
         if (track !== ended) return
         track = null
         pendingRatio = null
-        ended.onended = null
+        clearOnEnded(ended)
         applyJob?.cancel()
         applyJob = null
         state.value = ZoomState.Unavailable
@@ -202,45 +198,75 @@ private fun quantize(value: Float, min: Float, max: Float, step: Float): Float {
     return (min + steps * step).coerceIn(min, max)
 }
 
-private external interface ZoomRange : JsAny {
-    val min: Double?
-        get() = definedExternally
-    val max: Double?
-        get() = definedExternally
-    val step: Double?
-        get() = definedExternally
-}
+@JsFun("""(track, key) => {
+    const caps = track && typeof track.getCapabilities === 'function' ? track.getCapabilities() : null;
+    const zoom = caps ? caps.zoom : null;
+    const value = zoom ? zoom[key] : undefined;
+    return typeof value === 'number' ? value : NaN;
+}""")
+private external fun zoomCapability(track: MediaStreamTrack, key: String): Double
 
-private external interface ZoomCapabilities : JsAny {
-    val zoom: ZoomRange?
-        get() = definedExternally
-}
+@JsFun("""(track) => {
+    const settings = track && typeof track.getSettings === 'function' ? track.getSettings() : null;
+    const zoom = settings ? settings.zoom : undefined;
+    return typeof zoom === 'number' ? zoom : NaN;
+}""")
+private external fun zoomSetting(track: MediaStreamTrack): Double
 
-private external interface ZoomSettings : JsAny {
-    val zoom: Double?
-        get() = definedExternally
-}
+@JsFun("""(track, ratio, onResult) => {
+    try {
+        // applyConstraints replaces the whole constraint set, so keep the track's current
+        // resolution/frame rate and other advanced constraints (e.g. torch) to avoid forcing
+        // the browser to reconfigure and restart the camera just to change zoom.
+        const current = track && typeof track.getConstraints === 'function'
+            ? track.getConstraints()
+            : null;
+        const next = {};
+        if (current && typeof current === 'object') {
+            for (const key of Object.keys(current)) {
+                if (key === 'advanced' || key === 'zoom') continue;
+                next[key] = current[key];
+            }
+        }
+        const advanced = [];
+        if (current && Array.isArray(current.advanced)) {
+            for (const entry of current.advanced) {
+                if (!entry || typeof entry !== 'object') continue;
+                const copy = {};
+                for (const key of Object.keys(entry)) {
+                    if (key !== 'zoom') copy[key] = entry[key];
+                }
+                if (Object.keys(copy).length > 0) advanced.push(copy);
+            }
+        }
+        advanced.push({ zoom: ratio });
+        next.advanced = advanced;
 
-private fun zoomSetting(track: MediaStreamTrack): Double? =
-    track.getSettings().unsafeCast<ZoomSettings>().zoom?.takeUnless { it.isNaN() }
-
-private suspend fun applyZoom(track: MediaStreamTrack, ratio: Double): Boolean {
-    val promise = try {
-        track.applyConstraints(track.constraintsWithZoom(ratio))
-    } catch (_: Throwable) {
-        return false
+        const promise = track.applyConstraints(next);
+        if (promise && typeof promise.then === 'function') {
+            promise.then(() => onResult(true), () => onResult(false));
+        } else {
+            onResult(true);
+        }
+    } catch (error) {
+        onResult(false);
     }
-    return suspendCancellableCoroutine { continuation ->
-        @Suppress("UNUSED_VARIABLE")
-        val ignored = promise.then(
-            onFulfilled = {
-                if (continuation.isActive) continuation.resume(true)
-                null
-            },
-            onRejected = {
-                if (continuation.isActive) continuation.resume(false)
-                null
-            },
-        )
+}""")
+private external fun applyZoomConstraint(track: MediaStreamTrack, ratio: Double, onResult: (Boolean) -> Unit)
+
+private suspend fun applyZoom(track: MediaStreamTrack, ratio: Double): Boolean =
+    suspendCancellableCoroutine { continuation ->
+        applyZoomConstraint(track, ratio) { applied ->
+            if (continuation.isActive) continuation.resume(applied)
+        }
     }
-}
+
+@JsFun("""(track, onEnded) => {
+    track.onended = () => onEnded();
+}""")
+private external fun setOnEnded(track: MediaStreamTrack, onEnded: () -> Unit)
+
+@JsFun("""(track) => {
+    track.onended = null;
+}""")
+private external fun clearOnEnded(track: MediaStreamTrack)
