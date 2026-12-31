@@ -10,6 +10,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,6 +44,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -55,10 +57,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.example.kmpcamera.getPlatform
 import rememberCameraPreviewScope
 import rememberCameraSettingsStore
+import rememberCaptureController
 import rememberExposureController
 import rememberTorchController
 import rememberZoomController
 import toggle
+import type.CaptureState
 import type.ExposureState
 import type.TorchState
 import type.ZoomState
@@ -129,6 +133,9 @@ fun CameraPreview() {
         }
     }
 
+    val captureController = rememberCaptureController(camera.controller)
+    val captureState by captureController.state.collectAsStateWithLifecycle()
+
     CameraPreviewLayout(
         cameraState = cameraState,
         lens = lens,
@@ -139,6 +146,7 @@ fun CameraPreview() {
         zoomSliderState = zoomSliderState,
         exposureState = exposureState,
         exposureSliderState = exposureSliderState,
+        captureState = captureState,
         overlayControls = overlayControls,
         onStart = camera::start,
         onStop = camera::stop,
@@ -154,6 +162,7 @@ fun CameraPreview() {
             exposureSliderState.value = value
             exposureController.setLinearExposure(value)
         },
+        onCapture = captureController::capture,
         previewContent = {
             CameraPreviewScreen(
                 scope = camera,
@@ -174,6 +183,7 @@ private fun CameraPreviewLayout(
     zoomSliderState: SliderState,
     exposureState: ExposureState,
     exposureSliderState: SliderState,
+    captureState: CaptureState,
     overlayControls: Boolean,
     onStart: () -> Unit,
     onStop: () -> Unit,
@@ -181,6 +191,7 @@ private fun CameraPreviewLayout(
     onToggleTorch: () -> Unit,
     onZoomChange: (Float) -> Unit,
     onExposureChange: (Float) -> Unit,
+    onCapture: () -> Unit,
     previewContent: @Composable () -> Unit,
 ) {
     val previewActive = cameraState.previewState is CameraPreviewState.Active ||
@@ -242,7 +253,9 @@ private fun CameraPreviewLayout(
                 CameraBottomPanel(
                     statusMessage = statusMessage,
                     lens = lens,
+                    captureState = captureState,
                     onSwitchLens = onSwitchLens,
+                    onCapture = onCapture,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
@@ -311,7 +324,9 @@ private fun CameraPreviewLayout(
                 CameraBottomPanel(
                     statusMessage = statusMessage,
                     lens = lens,
+                    captureState = captureState,
                     onSwitchLens = onSwitchLens,
+                    onCapture = onCapture,
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Color.Black)
@@ -617,7 +632,9 @@ private fun CameraSliderRow(
 private fun CameraBottomPanel(
     statusMessage: String?,
     lens: CameraLens,
+    captureState: CaptureState,
     onSwitchLens: () -> Unit,
+    onCapture: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier) {
@@ -638,7 +655,9 @@ private fun CameraBottomPanel(
 
         CameraBottomControls(
             cameraLens = lens,
+            captureState = captureState,
             onSwitchLens = onSwitchLens,
+            onCapture = onCapture,
         )
     }
 }
@@ -677,8 +696,13 @@ private fun CameraModePlaceholderChip(
 @Composable
 private fun CameraBottomControls(
     cameraLens: CameraLens,
+    captureState: CaptureState,
     onSwitchLens: () -> Unit,
+    onCapture: () -> Unit,
 ) {
+    val captureEnabled = captureState.isAvailable && !captureState.isCapturing
+    val lastPhoto = captureState.lastPhoto
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -690,27 +714,58 @@ private fun CameraBottomControls(
                 .size(42.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(Color.White.copy(alpha = 0.12f))
-                .border(1.dp, Color.White.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                .semantics { contentDescription = "Gallery placeholder" },
+                .border(1.dp, Color.White.copy(alpha = 0.5f), RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = Icons.Filled.PhotoLibrary,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.65f),
-                modifier = Modifier.size(20.dp),
-            )
+            if (lastPhoto != null) {
+                Image(
+                    bitmap = lastPhoto.image,
+                    contentDescription = "Captured photo preview",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.PhotoLibrary,
+                    contentDescription = "Gallery placeholder",
+                    tint = Color.White.copy(alpha = 0.65f),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
 
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
                 .size(68.dp)
-                .border(4.dp, Color.White, CircleShape)
+                .clip(CircleShape)
+                .clickable(
+                    enabled = captureEnabled,
+                    role = Role.Button,
+                    onClickLabel = "Take photo",
+                    onClick = onCapture,
+                )
+                .border(
+                    width = 4.dp,
+                    color = Color.White.copy(alpha = if (captureEnabled) 1f else 0.4f),
+                    shape = CircleShape,
+                )
                 .padding(6.dp)
-                .background(Color.White.copy(alpha = 0.85f), CircleShape)
-                .semantics { contentDescription = "Shutter placeholder" },
-        )
+                .background(
+                    color = Color.White.copy(alpha = if (captureEnabled) 0.85f else 0.35f),
+                    shape = CircleShape,
+                )
+                .semantics { contentDescription = "Shutter button" },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (captureState.isCapturing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.fillMaxSize(),
+                    color = CameraAccent,
+                    strokeWidth = 2.dp,
+                )
+            }
+        }
 
         CameraIconButton(
             icon = Icons.Filled.Cameraswitch,
@@ -846,6 +901,7 @@ private fun CameraPreviewLayoutPreview() {
             zoomSliderState = zoomSliderState,
             exposureState = exposureState,
             exposureSliderState = exposureSliderState,
+            captureState = CaptureState(isAvailable = true),
             overlayControls = true,
             onStart = {},
             onStop = {},
@@ -853,6 +909,7 @@ private fun CameraPreviewLayoutPreview() {
             onToggleTorch = {},
             onZoomChange = { zoomSliderState.value = it },
             onExposureChange = { exposureSliderState.value = it },
+            onCapture = {},
             previewContent = { CameraPreviewPlaceholder() },
         )
     }

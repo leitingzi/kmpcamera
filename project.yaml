@@ -4,6 +4,7 @@ modules:
   - app/iosApp
   - app/shared
   - app/wasmJsApp
+  - lib/capture
   - lib/controls
   - lib/core
   - lib/logger

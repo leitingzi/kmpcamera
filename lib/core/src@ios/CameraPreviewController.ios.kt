@@ -20,6 +20,10 @@ actual class CameraPreviewController {
     val devices: StateFlow<AVCaptureDevice?>
         field = MutableStateFlow<AVCaptureDevice?>(null)
 
+    /** Photo output attached to the session, exposed so capture modules can take photos. */
+    val photoOutput: StateFlow<AVCapturePhotoOutput?>
+        field = MutableStateFlow<AVCapturePhotoOutput?>(null)
+
     private var currentSession: AVCaptureSession? = null
 
     actual suspend fun start(startConfig: CameraStartConfig) = withContext(Dispatchers.Default) {
@@ -50,12 +54,17 @@ actual class CameraPreviewController {
         }
 
         val input = AVCaptureDeviceInput(device, error = null)
+        val output = AVCapturePhotoOutput()
 
         val session = AVCaptureSession().apply {
             beginConfiguration()
 
             if (canAddInput(input)) {
                 addInput(input)
+            }
+
+            if (canAddOutput(output)) {
+                addOutput(output)
             }
 
             // Pick the supported capture preset closest to the requested resolution. AUTO keeps
@@ -72,6 +81,7 @@ actual class CameraPreviewController {
         currentSession = session
         sessions.value = session
         devices.value = device
+        photoOutput.value = output
     }
 
     actual fun stop() {
@@ -79,8 +89,10 @@ actual class CameraPreviewController {
         currentSession = null
         sessions.value = null
         devices.value = null
+        photoOutput.value = null
         session.stopRunning()
         session.inputs.filterIsInstance<AVCaptureInput>().forEach { session.removeInput(it) }
+        session.outputs.filterIsInstance<AVCaptureOutput>().forEach { session.removeOutput(it) }
     }
 }
 

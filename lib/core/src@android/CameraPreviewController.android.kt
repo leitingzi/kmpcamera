@@ -25,6 +25,10 @@ actual class CameraPreviewController(
     val camera: StateFlow<Camera?>
         field = MutableStateFlow<Camera?>(null)
 
+    /** Image capture use case bound with the preview, exposed so capture modules can take photos. */
+    val imageCapture: StateFlow<ImageCapture?>
+        field = MutableStateFlow<ImageCapture?>(null)
+
     private var cameraProvider: ProcessCameraProvider? = null
     private var sessionConfig: SessionConfig? = null
 
@@ -56,7 +60,12 @@ actual class CameraPreviewController(
             }
         }
 
-        val session = SessionConfig.Builder(preview).apply {
+        val imageCapture = ImageCapture.Builder()
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .build()
+        this.imageCapture.value = imageCapture
+
+        val session = SessionConfig.Builder(preview, imageCapture).apply {
             camera2Interop {
                 setCaptureRequestOption(
                     key = CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
@@ -79,6 +88,7 @@ actual class CameraPreviewController(
         sessionConfig = null
         cameraProvider = null
         camera.value = null
+        imageCapture.value = null
         surfaceRequests.value = null
     }
 }

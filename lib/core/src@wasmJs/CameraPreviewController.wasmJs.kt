@@ -16,7 +16,9 @@ import kotlin.coroutines.resume
 
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
 actual class CameraPreviewController {
-    private var activeVideo: HTMLVideoElement? = null
+    /** Active preview video element, exposed so capture modules can grab frames. */
+    var activeVideo: HTMLVideoElement? = null
+        private set
     private var activeStream: MediaStream? = null
 
     /** Video track of the active stream, exposed so control modules (e.g. //lib/controls) can drive it. */

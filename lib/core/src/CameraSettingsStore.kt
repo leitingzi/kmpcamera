@@ -35,16 +35,15 @@ interface SettingsStorage {
 class CameraSettingsStore(
     private val storage: SettingsStorage,
 ) {
-    private val state = MutableStateFlow(load())
-
-    val settings: StateFlow<CameraSettings> = state
+    val settings: StateFlow<CameraSettings>
+        field = MutableStateFlow(load())
 
     fun setPreviewResolution(resolution: PreviewResolution) {
         require(resolution.isValid) {
             "Unsupported preview resolution: $resolution"
         }
 
-        val current = state.value
+        val current = settings.value
         if (current.previewResolution == resolution) {
             CameraLogger.debug("Preview resolution unchanged: $resolution")
             return
@@ -52,22 +51,22 @@ class CameraSettingsStore(
 
         val updated = current.copy(previewResolution = resolution)
         persist(updated)
-        state.value = updated
+        settings.value = updated
 
         CameraLogger.info("Preview resolution updated: $resolution")
     }
 
     /** Re-reads the persisted settings from [storage]. */
     fun reload() {
-        state.value = load()
+        settings.value = load()
     }
 
     private fun load(): CameraSettings {
-        val raw = runCatching { storage.getString(KEY_PREVIEW_RESOLUTION) }
-            .onFailure {
-                CameraLogger.warn("Failed to read camera settings: ${it.message}", it)
-            }
-            .getOrNull()
+        val raw = runCatching {
+            storage.getString(KEY_PREVIEW_RESOLUTION)
+        }.onFailure {
+            CameraLogger.warn("Failed to read camera settings: ${it.message}", it)
+        }.getOrNull()
 
         val resolution = PreviewResolution.fromNameOrNull(raw)
         if (raw != null && resolution == null) {

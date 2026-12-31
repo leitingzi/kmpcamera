@@ -10,10 +10,12 @@ actual fun rememberCameraSettingsStore(): CameraSettingsStore {
 }
 
 private class LocalStorageSettingsStorage : SettingsStorage {
-    override fun getString(key: String): String? = try {
-        window.localStorage.getItem(key)
-    } catch (_: Throwable) {
-        null
+    override fun getString(key: String): String? {
+        return try {
+            window.localStorage.getItem(key)
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     override fun putString(key: String, value: String) {

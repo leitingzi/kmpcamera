@@ -84,6 +84,12 @@ class JvmCameraDevice internal constructor(
         }
     }
 
+    /**
+     * Grabs the next frame as a still photo, with the current digital zoom applied.
+     * Exposed so capture modules can take photos on the desktop backend.
+     */
+    fun captureImage(): BufferedImage? = grabImage()
+
     internal fun release() {
         synchronized(lock) {
             runCatching {

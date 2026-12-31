@@ -4,12 +4,12 @@ product:
 
 dependencies:
   - //lib/core
+  - //lib/capture
   - //lib/controls
   - //lib/permission
   - $compose.runtime
   - $compose.foundation
   - $compose.material3
-  # Compose Multiplatform Material Icons Extended (latest published version is 1.7.3)
   - org.jetbrains.compose.material:material-icons-extended:1.7.3
   - $compose.ui
   - $compose.components.resources

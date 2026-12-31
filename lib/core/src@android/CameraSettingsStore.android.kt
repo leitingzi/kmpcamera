@@ -3,6 +3,7 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.edit
 
 private const val PREFS_NAME = "kmp_camera_settings"
 
@@ -18,9 +19,13 @@ actual fun rememberCameraSettingsStore(): CameraSettingsStore {
 private class SharedPreferencesSettingsStorage(
     private val preferences: SharedPreferences,
 ) : SettingsStorage {
-    override fun getString(key: String): String? = preferences.getString(key, null)
+    override fun getString(key: String): String? {
+        return preferences.getString(key, null)
+    }
 
     override fun putString(key: String, value: String) {
-        preferences.edit().putString(key, value).apply()
+        preferences.edit {
+            putString(key, value)
+        }
     }
 }

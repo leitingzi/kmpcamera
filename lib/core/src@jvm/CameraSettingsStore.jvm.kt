@@ -12,7 +12,9 @@ actual fun rememberCameraSettingsStore(): CameraSettingsStore {
 private class PreferencesSettingsStorage : SettingsStorage {
     private val preferences: Preferences = Preferences.userRoot().node("org/example/kmpcamera/settings")
 
-    override fun getString(key: String): String? = preferences.get(key, null)
+    override fun getString(key: String): String? {
+        return preferences.get(key, null)
+    }
 
     override fun putString(key: String, value: String) {
         preferences.put(key, value)
