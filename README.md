@@ -1,15 +1,17 @@
 # KMP Camera
 
-A Kotlin Multiplatform camera library. One API for preview, permission, torch and zoom on Android, iOS, Desktop and Web.
+A Kotlin Multiplatform camera library. Provides a unified API for camera functionality on **Android**, **iOS**, **Desktop** and **Web**.
 
 ## Platform Support
 
 | Platform | Engine | Preview | Torch | Zoom |
 |---|---|---|---|---|
-| Android | CameraX | Yes | Yes | Yes |
-| iOS | AVFoundation | Yes | Yes | Yes |
-| Desktop | JavaCV (OpenCV) | Yes | If supported by the camera backend | Yes (digital 1x-4x) |
-| Web | Media Capture API | Yes | No | No |
+| Android | CameraX | ✅ | ✅ | ✅ |
+| iOS | AVFoundation | ✅ | ✅ | ✅ |
+| Desktop | JavaCV (OpenCV) | ✅ | ⚠️ | ✅ |
+| Web | Media Capture API | ✅ | ❌ | ❌ |
+
+> ⚠️: Depending on the camera backend, this may not be available.
 
 ## Quick Start
 
@@ -18,6 +20,7 @@ A Kotlin Multiplatform camera library. One API for preview, permission, torch an
 ```kotlin
 @Composable
 fun CameraScreen() {
+    // The interceptor can automatically process permission requests.
     CameraPermissionInterceptor(
         checkingContent = { Text("Checking camera...") },
         deniedContent = { Text("Camera permission denied") },
