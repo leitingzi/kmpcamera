@@ -3,11 +3,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.StateFlow
+import type.TorchState
 
 /**
  * Controls the flash unit (torch) of the camera bound by [CameraPreviewController].
  *
- * The controller follows the lifecycle of that preview: [state] becomes [TorchState.Unavailable]
+ * The controller follows the lifecycle of that preview: [state] becomes [type.TorchState.Unavailable]
  * whenever the camera is stopped or has no flash unit. [setTorch] is a no-op in that case.
  */
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
@@ -54,5 +55,7 @@ fun TorchController.toggle() {
 
 /** Observes the torch state from a composition. */
 @Composable
-fun rememberTorchState(controller: TorchController): TorchState =
-    controller.state.collectAsStateWithLifecycle().value
+fun rememberTorchState(controller: TorchController): TorchState {
+    return controller.state.collectAsStateWithLifecycle().value
+}
+

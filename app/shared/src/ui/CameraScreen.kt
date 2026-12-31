@@ -2,7 +2,7 @@ package org.example.kmpcamera.ui
 
 import CameraPermissionInterceptor
 import CameraPreviewScreen
-import TorchState
+import type.TorchState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Button

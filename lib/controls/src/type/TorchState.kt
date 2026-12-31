@@ -1,3 +1,5 @@
+package type
+
 /**
  * State of the camera flash unit used as a torch (continuous light).
  *

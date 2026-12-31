@@ -7,19 +7,13 @@ import androidx.compose.runtime.remember
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import platform.AVFoundation.AVCaptureDevice
-import platform.AVFoundation.AVCaptureTorchModeOff
-import platform.AVFoundation.AVCaptureTorchModeOn
-import platform.AVFoundation.hasTorch
-import platform.AVFoundation.isTorchModeSupported
-import platform.AVFoundation.setTorchMode
-import platform.AVFoundation.torchMode
+import platform.AVFoundation.*
+import type.TorchState
 
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
 actual class TorchController internal constructor(private val intent: TorchIntentHolder) {
-
-    private val mutableState = MutableStateFlow(TorchState.Unavailable)
-    actual val state: StateFlow<TorchState> = mutableState
+    actual val state: StateFlow<TorchState>
+        field = MutableStateFlow(TorchState.Unavailable)
 
     private var device: AVCaptureDevice? = null
 
@@ -27,27 +21,27 @@ actual class TorchController internal constructor(private val intent: TorchInten
     fun attach(device: AVCaptureDevice?) {
         this.device = device
 
-        mutableState.value = when {
+        state.value = when {
             device == null || !device.hasTorch() -> TorchState.Unavailable
             device.torchMode() == AVCaptureTorchModeOn -> TorchState.On
             else -> TorchState.Off
         }
 
-        if (mutableState.value == TorchState.Unavailable) {
+        if (state.value == TorchState.Unavailable) {
             CameraLogger.warn("Torch unavailable: no device with a torch")
         } else {
             CameraLogger.info("Torch controller attached")
         }
 
         // A configuration change rebuilds the session with the torch off; replay the user's choice.
-        if (intent.enabled && mutableState.value == TorchState.Off) {
+        if (intent.enabled && state.value == TorchState.Off) {
             setTorch(true)
         }
     }
 
     actual fun setTorch(enabled: Boolean) {
         val device = device
-        if (device == null || mutableState.value == TorchState.Unavailable) {
+        if (device == null || state.value == TorchState.Unavailable) {
             CameraLogger.warn("Cannot set torch: flash unit unavailable")
             return
         }
@@ -68,7 +62,7 @@ actual class TorchController internal constructor(private val intent: TorchInten
         try {
             device.setTorchMode(mode)
             intent.enabled = enabled
-            mutableState.value = if (enabled) TorchState.On else TorchState.Off
+            state.value = if (enabled) TorchState.On else TorchState.Off
         } catch (throwable: Throwable) {
             CameraLogger.error("Failed to set torch: ${throwable.message}", throwable)
         } finally {
@@ -78,7 +72,7 @@ actual class TorchController internal constructor(private val intent: TorchInten
 
     actual fun release() {
         device = null
-        mutableState.value = TorchState.Unavailable
+        state.value = TorchState.Unavailable
     }
 }
 

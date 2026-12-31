@@ -2,23 +2,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import type.TorchState
 
 /**
  * Browser torch support (MediaStreamTrack `torch` constraint) is not broadly available,
- * so the state stays [TorchState.Unavailable] on wasmJs.
+ * so the state stays [type.TorchState.Unavailable] on wasmJs.
  */
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
 actual class TorchController {
-
-    private val mutableState = MutableStateFlow(TorchState.Unavailable)
-    actual val state: StateFlow<TorchState> = mutableState
+    actual val state: StateFlow<TorchState>
+        field = MutableStateFlow(TorchState.Unavailable)
 
     actual fun setTorch(enabled: Boolean) {
         CameraLogger.warn("Setting torch is not supported on wasmJs")
     }
 
     actual fun release() {
-        mutableState.value = TorchState.Unavailable
+        state.value = TorchState.Unavailable
     }
 }
 
@@ -26,4 +26,6 @@ actual class TorchController {
 internal actual fun rememberPlatformTorchController(
     previewController: CameraPreviewController,
     intent: TorchIntentHolder,
-): TorchController = remember { TorchController() }
+): TorchController {
+    return remember { TorchController() }
+}
