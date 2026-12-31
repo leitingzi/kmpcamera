@@ -3,3 +3,5 @@ repositories:
     url: https://repo.huaweicloud.com/repository/maven/
   - id: mavenGoogle
     url: https://repo.huaweicloud.com/repository/maven/
+  - id: mavenCentralOfficial
+    url: https://repo1.maven.org/maven2/

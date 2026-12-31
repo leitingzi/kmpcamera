@@ -2,6 +2,7 @@
 
 import kotlinx.browser.window
 import kotlinx.coroutines.suspendCancellableCoroutine
+import org.w3c.dom.mediacapture.MediaDeviceInfo
 import org.w3c.dom.mediacapture.MediaDeviceKind
 import org.w3c.dom.mediacapture.MediaStreamConstraints
 import org.w3c.dom.mediacapture.VIDEOINPUT
@@ -27,7 +28,8 @@ object CameraPermissionHandler {
             val _ = window.navigator.mediaDevices.enumerateDevices().then(
                 onFulfilled = { devices ->
                     val available = (0 until devices.length).any { index ->
-                        devices[index]?.kind == MediaDeviceKind.VIDEOINPUT
+                        val device: MediaDeviceInfo? = devices[index]
+                        device?.kind == MediaDeviceKind.VIDEOINPUT
                     }
 
                     CameraLogger.debug("Video input devices available: $available")

@@ -20,4 +20,9 @@ private class PreferencesSettingsStorage : SettingsStorage {
         preferences.put(key, value)
         preferences.flush()
     }
+
+    override fun remove(key: String) {
+        preferences.remove(key)
+        preferences.flush()
+    }
 }

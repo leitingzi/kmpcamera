@@ -21,4 +21,8 @@ private class LocalStorageSettingsStorage : SettingsStorage {
     override fun putString(key: String, value: String) {
         window.localStorage.setItem(key, value)
     }
+
+    override fun remove(key: String) {
+        window.localStorage.removeItem(key)
+    }
 }

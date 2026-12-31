@@ -4,7 +4,13 @@ apply:
   - //mirrors.module-template.yaml
 
 dependencies:
+  - $compose.runtime
   - $compose.ui
+  - $compose.foundation
+  - $compose.material3
 
 settings:
   compose: enabled
+  internal:
+    excludeDependencies:
+      - org.jetbrains.kotlin:kotlin-dom-api-compat

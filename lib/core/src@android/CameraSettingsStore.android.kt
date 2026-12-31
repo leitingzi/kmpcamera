@@ -28,4 +28,10 @@ private class SharedPreferencesSettingsStorage(
             putString(key, value)
         }
     }
+
+    override fun remove(key: String) {
+        preferences.edit {
+            remove(key)
+        }
+    }
 }
