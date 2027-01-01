@@ -63,8 +63,7 @@ object CameraPermissionHandler {
         )
 
         try {
-            @Suppress("UNUSED_VARIABLE")
-            val ignored = window.navigator.mediaDevices.getUserMedia(constraints).then(
+            val _ = window.navigator.mediaDevices.getUserMedia(constraints).then(
                 onFulfilled = { stream ->
                     stream.getTracks().toList().forEach { it.stop() }
                     permissionGranted = true

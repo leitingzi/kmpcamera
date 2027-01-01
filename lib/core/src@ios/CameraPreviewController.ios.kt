@@ -30,7 +30,23 @@ actual class CameraPreviewController {
     val videoOutput: StateFlow<AVCaptureVideoDataOutput?>
         field = MutableStateFlow<AVCaptureVideoDataOutput?>(null)
 
+    /** Movie file output attached to the session, exposed so record modules can record videos. */
+    val movieOutput: StateFlow<AVCaptureMovieFileOutput?>
+        field = MutableStateFlow<AVCaptureMovieFileOutput?>(null)
+
+    /**
+     * Current mirror setting, exposed so capture/record modules can align their output with
+     * the preview (the preview layer mirrors exactly when this flag is set).
+     */
+    val mirrorPreview: StateFlow<Boolean>
+        field = MutableStateFlow(false)
+
     private var currentSession: AVCaptureSession? = null
+
+    /** Records the preview mirror setting so capture/record modules can follow it. */
+    fun setMirrorPreview(mirrored: Boolean) {
+        mirrorPreview.value = mirrored
+    }
 
     actual suspend fun start(startConfig: CameraStartConfig) = withContext(Dispatchers.Default) {
         val position = when (startConfig.lens) {
@@ -61,6 +77,7 @@ actual class CameraPreviewController {
 
         val input = AVCaptureDeviceInput(device, error = null)
         val output = AVCapturePhotoOutput()
+        val movieOutput = AVCaptureMovieFileOutput()
         val videoOutput = AVCaptureVideoDataOutput().apply {
             alwaysDiscardsLateVideoFrames = true
             videoSettings = mapOf<Any?, Any?>(
@@ -77,6 +94,10 @@ actual class CameraPreviewController {
 
             if (canAddOutput(output)) {
                 addOutput(output)
+            }
+
+            if (canAddOutput(movieOutput)) {
+                addOutput(movieOutput)
             }
 
             if (canAddOutput(videoOutput)) {
@@ -98,6 +119,7 @@ actual class CameraPreviewController {
         sessions.value = session
         devices.value = device
         photoOutput.value = output
+        movieOutput.value = movieOutput
         this.videoOutput.value = videoOutput
     }
 
@@ -107,6 +129,7 @@ actual class CameraPreviewController {
         sessions.value = null
         devices.value = null
         photoOutput.value = null
+        movieOutput.value = null
         videoOutput.value = null
         session.stopRunning()
         session.inputs.filterIsInstance<AVCaptureInput>().forEach { session.removeInput(it) }

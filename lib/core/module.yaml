@@ -13,11 +13,12 @@ dependencies:
   - $libs.androidx.lifecycle.viewmodel.compose
   - $libs.androidx.lifecycle.runtime.compose
 
-dependencies@android: 
+dependencies@android:
   - $libs.androidx.camera.core
   - $libs.androidx.camera.camera2
   - $libs.androidx.camera.lifecycle
   - $libs.androidx.camera.compose
+  - $libs.androidx.camera.video
 
 dependencies@jvm:
   - $libs.javacv

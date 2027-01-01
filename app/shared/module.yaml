@@ -9,6 +9,7 @@ dependencies:
   - //lib/core
   - //lib/analysis
   - //lib/capture
+  - //lib/record
   - //lib/storage
   - //lib/controls
   - //lib/permission

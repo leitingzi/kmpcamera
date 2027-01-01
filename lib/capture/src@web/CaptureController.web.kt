@@ -66,7 +66,7 @@ internal actual class PlatformCaptureController internal constructor() {
         state.value = current.copy(isCapturing = true)
 
         val photo = try {
-            captureFrame(video)
+            captureFrame(video, isPreviewMirrored())
         } catch (throwable: Throwable) {
             CameraLogger.error("Photo capture failed: ${throwable.message}", throwable)
             null
@@ -102,15 +102,33 @@ internal actual class PlatformCaptureController internal constructor() {
             isCapturing = false,
         )
     }
+
+    /**
+     * Whether the preview is displayed horizontally mirrored and the captured frame must be
+     * flipped to match it.
+     *
+     * The visible video-mode preview applies a CSS `scaleX(-1)` when the mirror setting
+     * differs from the front-facing ("user") facing mode, while the raw `MediaStream` frames
+     * are never mirrored, so the canvas capture has to apply the same flip.
+     */
+    private fun isPreviewMirrored(): Boolean {
+        val previewController = previewController ?: return false
+        val frontFacing = previewController.facingMode.value == "user"
+        return previewController.mirrorPreview.value != frontFacing
+    }
 }
 
-private fun captureFrame(video: HTMLVideoElement): CapturedPhoto {
+private fun captureFrame(video: HTMLVideoElement, mirrored: Boolean): CapturedPhoto {
     val width = video.videoWidth
     val height = video.videoHeight
     val canvas = document.createElement("canvas") as HTMLCanvasElement
     canvas.width = width
     canvas.height = height
     val context = canvas.getContext("2d") as CanvasRenderingContext2D
+    if (mirrored) {
+        context.translate(width.toDouble(), 0.0)
+        context.scale(-1.0, 1.0)
+    }
     context.drawImage(video, 0.0, 0.0, width.toDouble(), height.toDouble())
 
     val bytes = Base64.decode(toJpegBase64(canvas))

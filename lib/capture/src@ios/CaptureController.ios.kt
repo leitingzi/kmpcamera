@@ -10,6 +10,7 @@ import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import org.jetbrains.skia.Image
 import platform.AVFoundation.*
 import platform.Foundation.NSData
@@ -32,12 +33,14 @@ internal actual class PlatformCaptureController internal constructor() {
     private var pendingDelegate: PhotoCaptureDelegate? = null
 
     /** Binds to the photo output attached to the preview session. */
-    fun attach(output: AVCapturePhotoOutput?) {
+    fun attach(output: AVCapturePhotoOutput?, mirrorPreview: Boolean) {
         if (this.photoOutput === output) {
+            applyMirror(output, mirrorPreview)
             return
         }
 
         this.photoOutput = output
+        applyMirror(output, mirrorPreview)
         state.value = state.value.copy(
             isAvailable = output != null,
             isCapturing = output != null && state.value.isCapturing,
@@ -48,6 +51,21 @@ internal actual class PlatformCaptureController internal constructor() {
         } else {
             CameraLogger.info("Capture controller attached")
         }
+    }
+
+    /**
+     * Mirrors the photo output exactly like the preview layer.
+     *
+     * AVFoundation automatically mirrors front-camera output connections, but the preview
+     * disables that automatic mirroring and only mirrors when `mirrorPreview` is requested.
+     * Without this alignment, front-camera photos come out mirrored while the preview shows
+     * the forward image.
+     */
+    private fun applyMirror(output: AVCapturePhotoOutput?, mirrorPreview: Boolean) {
+        val connection = output?.connectionWithMediaType(AVMediaTypeVideo) ?: return
+        if (!connection.supportsVideoMirroring) return
+        connection.automaticallyAdjustsVideoMirroring = false
+        connection.videoMirrored = mirrorPreview
     }
 
     actual fun capture() {
@@ -190,8 +208,10 @@ internal actual fun rememberPlatformCaptureController(
     val controller = remember { PlatformCaptureController() }
 
     LaunchedEffect(previewController, controller) {
-        previewController.photoOutput.collect { output ->
-            controller.attach(output)
+        combine(previewController.photoOutput, previewController.mirrorPreview) { output, mirror ->
+            output to mirror
+        }.collect { (output, mirror) ->
+            controller.attach(output, mirror)
         }
     }
 

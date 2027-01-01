@@ -1,6 +1,7 @@
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.os.Build
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
@@ -13,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import type.CaptureState
 import type.CapturedPhoto
 import type.PhotoCaptureCallback
@@ -34,12 +36,16 @@ internal actual class PlatformCaptureController internal constructor(
     }
 
     private var imageCapture: ImageCapture? = null
+    private var mirrorPreview: Boolean = false
+    private var frontFacing: Boolean = false
     private var callback: PhotoCaptureCallback? = null
     private var released = false
     private var executorShutdown = false
 
     /** Binds to the CameraX image capture use case currently held by the preview controller. */
-    fun attach(imageCapture: ImageCapture?) {
+    fun attach(imageCapture: ImageCapture?, mirrorPreview: Boolean, frontFacing: Boolean) {
+        this.mirrorPreview = mirrorPreview
+        this.frontFacing = frontFacing
         if (this.imageCapture === imageCapture) {
             return
         }
@@ -57,6 +63,25 @@ internal actual class PlatformCaptureController internal constructor(
         }
     }
 
+    /**
+     * Whether a captured photo must be flipped horizontally to look like the preview.
+     *
+     * CameraX applies the preview's mirror mode to the rendered preview but leaves
+     * [ImageCapture] output unmirrored (its default mirror mode is `MIRROR_MODE_OFF`), so the
+     * raw photo has to be flipped whenever the preview is displayed mirrored. On Android 13+
+     * the preview mirrors exactly when `mirrorPreview` is set (the mirror mode is explicit);
+     * below Android 13 the mirror mode has no effect and the viewfinder always mirrors the
+     * front camera while the Compose layer flips on top of it.
+     */
+    private fun isPhotoMirrored(): Boolean =
+        if (Build.VERSION.SDK_INT >= 33) {
+            mirrorPreview
+        } else if (frontFacing) {
+            !mirrorPreview
+        } else {
+            mirrorPreview
+        }
+
     actual fun capture() {
         val imageCapture = imageCapture
         val current = state.value
@@ -73,10 +98,11 @@ internal actual class PlatformCaptureController internal constructor(
         state.value = current.copy(isCapturing = true)
 
         try {
+            val mirrored = isPhotoMirrored()
             val callback = object : ImageCapture.OnImageCapturedCallback() {
                 override fun onCaptureSuccess(image: ImageProxy) {
                     val photo = try {
-                        image.toCapturedPhoto()
+                        image.toCapturedPhoto(mirrored)
                     } catch (throwable: Throwable) {
                         CameraLogger.error("Failed to process captured photo: ${throwable.message}", throwable)
                         null
@@ -138,13 +164,16 @@ internal actual class PlatformCaptureController internal constructor(
     }
 }
 
-private fun ImageProxy.toCapturedPhoto(): CapturedPhoto {
+private fun ImageProxy.toCapturedPhoto(mirrored: Boolean): CapturedPhoto {
     val bitmap = toBitmap()
     val rotation = imageInfo.rotationDegrees
 
-    val rotated = if (rotation != 0) {
+    val transformed = if (rotation != 0 || mirrored) {
         val matrix = Matrix().apply {
             postRotate(rotation.toFloat())
+            if (mirrored) {
+                postScale(-1f, 1f)
+            }
         }
 
         Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true).also { result ->
@@ -157,17 +186,17 @@ private fun ImageProxy.toCapturedPhoto(): CapturedPhoto {
     }
 
     val bytes = ByteArrayOutputStream().use { output ->
-        if (!rotated.compress(Bitmap.CompressFormat.JPEG, 95, output)) {
+        if (!transformed.compress(Bitmap.CompressFormat.JPEG, 95, output)) {
             throw IllegalStateException("Failed to encode captured photo")
         }
         output.toByteArray()
     }
 
     return CapturedPhoto(
-        image = rotated.asImageBitmap(),
+        image = transformed.asImageBitmap(),
         bytes = bytes,
-        width = rotated.width,
-        height = rotated.height,
+        width = transformed.width,
+        height = transformed.height,
     )
 }
 
@@ -179,8 +208,14 @@ internal actual fun rememberPlatformCaptureController(
     val controller = remember(context) { PlatformCaptureController(context) }
 
     LaunchedEffect(previewController, controller) {
-        previewController.imageCapture.collect { imageCapture ->
-            controller.attach(imageCapture)
+        combine(
+            previewController.imageCapture,
+            previewController.mirrorPreview,
+            previewController.lens,
+        ) { imageCapture, mirrorPreview, lens ->
+            Triple(imageCapture, mirrorPreview, lens == types.CameraLens.FRONT)
+        }.collect { (imageCapture, mirrorPreview, frontFacing) ->
+            controller.attach(imageCapture, mirrorPreview, frontFacing)
         }
     }
 

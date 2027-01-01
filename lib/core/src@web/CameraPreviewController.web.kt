@@ -19,7 +19,6 @@ actual class CameraPreviewController {
     /** Active preview video element, exposed so capture modules can grab frames. */
     var activeVideo: HTMLVideoElement? = null
         private set
-    private var activeStream: MediaStream? = null
 
     /** Video track of the active stream, exposed so control modules (e.g. //lib/controls) can drive it. */
     val videoTrack: StateFlow<MediaStreamTrack?>
@@ -32,6 +31,19 @@ actual class CameraPreviewController {
     val facingMode: StateFlow<String?>
         field = MutableStateFlow<String?>(null)
 
+    /** Active media stream, exposed so record modules can feed a MediaRecorder. */
+    val mediaStream: StateFlow<MediaStream?>
+        field = MutableStateFlow<MediaStream?>(null)
+
+    /**
+     * Current mirror setting, exposed so capture/record modules can align their output with
+     * the preview. The visible video-mode preview is mirrored when this flag differs from
+     * the front-facing ("user") facing mode, matching the CSS flip in [CameraPreviewVideoContent].
+     */
+    val mirrorPreview: StateFlow<Boolean>
+        field = MutableStateFlow(false)
+
+    private var activeStream: MediaStream? = null
     internal var previewFpsRange: IntRange = 60..60
         private set
 
@@ -46,6 +58,11 @@ actual class CameraPreviewController {
     fun release() {
         stop()
         activeVideo = null
+    }
+
+    /** Records the preview mirror setting so capture/record modules can follow it. */
+    fun setMirrorPreview(mirrored: Boolean) {
+        mirrorPreview.value = mirrored
     }
 
     actual suspend fun start(startConfig: CameraStartConfig) {
@@ -65,6 +82,7 @@ actual class CameraPreviewController {
         activeStream = null
         videoTrack.value = null
         facingMode.value = null
+        mediaStream.value = null
 
         val stream = try {
             requestStream(constraints)
@@ -75,6 +93,7 @@ actual class CameraPreviewController {
         } ?: throw IllegalStateException("Camera permission denied or unavailable")
 
         activeStream = stream
+        mediaStream.value = stream
         val videoTracks = stream.getVideoTracks()
         val track = if (videoTracks.length > 0) videoTracks[0] else null
         videoTrack.value = track
@@ -87,6 +106,7 @@ actual class CameraPreviewController {
         activeStream = null
         videoTrack.value = null
         facingMode.value = null
+        mediaStream.value = null
         activeVideo?.let(::stopPreview)
     }
 

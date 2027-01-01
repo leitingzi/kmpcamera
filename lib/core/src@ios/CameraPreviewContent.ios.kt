@@ -1,4 +1,5 @@
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -16,6 +17,10 @@ actual fun CameraPreviewContent(
     modifier: Modifier,
     mirrorPreview: Boolean,
 ) {
+    LaunchedEffect(controller, mirrorPreview) {
+        controller.setMirrorPreview(mirrorPreview)
+    }
+
     val session by controller.sessions.collectAsStateWithLifecycle()
 
     UIKitView(

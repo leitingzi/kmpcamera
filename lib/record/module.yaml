@@ -1,0 +1,29 @@
+product:
+  type: kmp/lib
+  platforms: [ android, iosArm64, iosSimulatorArm64, jvm, wasmJs, js ]
+
+apply:
+  - //mirrors.module-template.yaml
+
+dependencies:
+  - //lib/core
+  - //lib/logger
+  - $compose.runtime
+  - $libs.kotlinx.coroutines.core
+  - $libs.androidx.lifecycle.runtime.compose
+
+dependencies@android:
+  - $libs.androidx.camera.core
+  - $libs.androidx.camera.video
+
+dependencies@jvm:
+  - $libs.javacv
+
+dependencies@js:
+  - $libs.kotlinx.browser
+
+dependencies@wasmJs:
+  - $libs.kotlinx.browser
+
+settings:
+  compose: enabled

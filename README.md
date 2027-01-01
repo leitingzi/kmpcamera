@@ -65,10 +65,21 @@ kmpcamera-core = { module = "io.github.leitingzi:kmpcamera-core", version.ref = 
 kmpcamera-permission = { module = "io.github.leitingzi:kmpcamera-permission", version.ref = "kmpcamera" }
 kmpcamera-controls = { module = "io.github.leitingzi:kmpcamera-controls", version.ref = "kmpcamera" }
 kmpcamera-capture = { module = "io.github.leitingzi:kmpcamera-capture", version.ref = "kmpcamera" }
-kmpcamera-record = { module = "io.github.leitingzi:kmpcamera-capture", version.ref = "kmpcamera" }
-kmpcamera-storage = { module = "io.github.leitingzi:kmpcamera-capture", version.ref = "kmpcamera" }
+kmpcamera-record = { module = "io.github.leitingzi:kmpcamera-record", version.ref = "kmpcamera" }
+kmpcamera-storage = { module = "io.github.leitingzi:kmpcamera-storage", version.ref = "kmpcamera" }
 kmpcamera-analysis = { module = "io.github.leitingzi:kmpcamera-analysis", version.ref = "kmpcamera" }
 ```
+
+#### Module Description
+
+1. **core**: Unified camera API and platform preview engines (`CameraPreviewScreen`, `CameraPreviewController`).
+2. **permission**: Camera permission handling (`CameraPermissionInterceptor`).
+3. **controls**: Camera controls: zoom, torch, flash, focus/metering and exposure.
+4. **capture**: Photo capture with memory / device storage policy.
+5. **record**: Video recording (planned).
+6. **storage**: Save captured photos and persist camera settings.
+7. **analysis**: Preview frame analysis (grayscale frames, FPS, brightness).
+8. **logger**: Internal cross-platform logging.
 
 ```kotlin
 kotlin {

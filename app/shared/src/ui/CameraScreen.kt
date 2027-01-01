@@ -11,11 +11,12 @@ import ExposureController
 import FocusMeteringController
 import FrameAnalysisController
 import LogLevel
-import result.PhotoDeleteResult
-import result.PhotoListResult
-import result.PhotoReadResult
+import RecordController
+import PhotoDeleteResult
+import PhotoListResult
+import PhotoReadResult
+import PhotoSaveResult
 import PhotoSaveRequest
-import result.PhotoSaveResult
 import PhotoStorage
 import PhotoStorageTarget
 import StoredPhoto
@@ -87,6 +88,7 @@ import rememberExposureController
 import rememberFocusMeteringController
 import rememberFrameAnalysisController
 import rememberPhotoStorage
+import rememberRecordController
 import rememberTorchController
 import rememberZoomController
 import resetExposure
@@ -107,7 +109,10 @@ import type.FrameAnalysisState
 import type.FrameAnalyzer
 import type.PhotoCaptureCallback
 import type.PhotoSaveState
+import type.RecordState
+import type.RecordedVideo
 import type.TorchState
+import type.VideoRecordCallback
 import type.ZoomState
 import types.CameraLens
 import types.CameraPreviewState
@@ -149,6 +154,7 @@ private class CameraTestSession(
     val exposureController: ExposureController,
     val focusController: FocusMeteringController,
     val captureController: CaptureController,
+    val recordController: RecordController,
     val analysisController: FrameAnalysisController,
     val photoStorage: PhotoStorage,
 )
@@ -164,6 +170,7 @@ private data class CameraTestStates(
     val focusState: FocusMeteringState,
     val captureState: CaptureState,
     val photoSaveState: PhotoSaveState,
+    val recordState: RecordState,
     val analysisState: FrameAnalysisState,
     val logs: List<String>,
 )
@@ -250,6 +257,16 @@ fun CameraPreview() {
     val captureState by captureController.state.collectAsStateWithLifecycle()
     val photoSaveState by captureController.photoSaveState.collectAsStateWithLifecycle()
 
+    val recordController = rememberRecordController(
+        previewController = camera.controller,
+        callback = VideoRecordCallback { video ->
+            CameraLogger.info(
+                "Video recorded: ${video.width}x${video.height}, ${video.durationMs} ms, ${video.sizeBytes} bytes"
+            )
+        },
+    )
+    val recordState by recordController.state.collectAsStateWithLifecycle()
+
     val analysisController = rememberFrameAnalysisController(camera.controller)
     val analysisState by analysisController.state.collectAsStateWithLifecycle()
     DisposableEffect(analysisController, config.analyzerEnabled) {
@@ -270,6 +287,7 @@ fun CameraPreview() {
         exposureController = exposureController,
         focusController = focusController,
         captureController = captureController,
+        recordController = recordController,
         analysisController = analysisController,
         photoStorage = photoStorage,
     )
@@ -283,6 +301,7 @@ fun CameraPreview() {
         focusState = focusState,
         captureState = captureState,
         photoSaveState = photoSaveState,
+        recordState = recordState,
         analysisState = analysisState,
         logs = logs,
     )
@@ -957,6 +976,33 @@ private fun CaptureFeaturePage(
                 modifier = Modifier
                     .size(72.dp)
                     .clip(RoundedCornerShape(8.dp)),
+            )
+        }
+    }
+
+    val record = states.recordState
+    FeatureSection("Video recording") {
+        FeatureRow("Available", record.isAvailable.toString())
+        FeatureRow("Recording", record.isRecording.toString())
+        FeatureRow(
+            "Last video",
+            record.lastVideo
+                ?.let { "${it.width}x${it.height}, ${it.durationMs} ms, ${it.sizeBytes} B" }
+                ?: "N/A",
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FeatureActionButton(
+                text = "Start recording",
+                onClick = session.recordController::startRecording,
+                enabled = record.isAvailable && !record.isRecording,
+            )
+            FeatureActionButton(
+                text = "Stop recording",
+                onClick = session.recordController::stopRecording,
+                enabled = record.isRecording,
             )
         }
     }

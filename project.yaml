@@ -11,4 +11,6 @@ modules:
   - lib/core
   - lib/logger
   - lib/permission
+  - lib/record
   - lib/storage
+  - lib/test

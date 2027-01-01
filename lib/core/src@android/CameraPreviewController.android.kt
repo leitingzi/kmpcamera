@@ -8,6 +8,10 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.VideoCapture
 import androidx.lifecycle.LifecycleOwner
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,21 +37,39 @@ actual class CameraPreviewController(
     val imageAnalysis: StateFlow<ImageAnalysis?>
         field = MutableStateFlow<ImageAnalysis?>(null)
 
+    /** Video capture use case bound with the preview, exposed so record modules can record videos. */
+    val videoCapture: StateFlow<VideoCapture<Recorder>?>
+        field = MutableStateFlow<VideoCapture<Recorder>?>(null)
+
+    /** Current mirror setting, exposed so capture/record modules can align their output with the preview. */
+    val mirrorPreview: StateFlow<Boolean>
+        field = MutableStateFlow(false)
+
+    /** Lens of the bound camera, exposed so capture modules can apply facing-dependent behavior. */
+    val lens: StateFlow<CameraLens>
+        field = MutableStateFlow(CameraLens.BACK)
+
     private var cameraProvider: ProcessCameraProvider? = null
     private var sessionConfig: SessionConfig? = null
     private var preview: Preview? = null
-    private var mirrorPreview: Boolean = false
+    private var mirrorPreviewValue: Boolean = false
 
     /**
-     * Applies the horizontal mirror mode to the active preview without rebinding the camera.
+     * Applies the horizontal mirror mode to the active preview and video capture without
+     * rebinding the camera.
      *
      * CameraX mirrors front-facing previews by default, so this explicitly sets the requested
-     * orientation (forward by default) on Android 13+.
+     * orientation (forward by default) on Android 13+. Below Android 13 the mirror mode calls
+     * have no effect and only the video stream keeps CameraX's default front-camera mirroring.
      */
     fun setMirrorPreview(mirrored: Boolean) {
-        if (mirrorPreview == mirrored) return
-        mirrorPreview = mirrored
+        if (mirrorPreviewValue == mirrored) return
+        mirrorPreviewValue = mirrored
+        mirrorPreview.value = mirrored
         preview?.setMirrorMode(
+            if (mirrored) MirrorMode.MIRROR_MODE_ON else MirrorMode.MIRROR_MODE_OFF
+        )
+        videoCapture.value?.setMirrorMode(
             if (mirrored) MirrorMode.MIRROR_MODE_ON else MirrorMode.MIRROR_MODE_OFF
         )
     }
@@ -56,10 +78,12 @@ actual class CameraPreviewController(
         val provider = ProcessCameraProvider.awaitInstance(appContext)
         cameraProvider = provider
 
+        lens.value = startConfig.lens
+
         val resolution = startConfig.previewResolution
         val preview = Preview.Builder().apply {
             setMirrorMode(
-                if (mirrorPreview) MirrorMode.MIRROR_MODE_ON else MirrorMode.MIRROR_MODE_OFF
+                if (mirrorPreviewValue) MirrorMode.MIRROR_MODE_ON else MirrorMode.MIRROR_MODE_OFF
             )
             val width = resolution.width
             val height = resolution.height
@@ -104,7 +128,19 @@ actual class CameraPreviewController(
             .build()
         this.imageAnalysis.value = imageAnalysis
 
-        val session = SessionConfig.Builder(preview, imageCapture, imageAnalysis).apply {
+        val recorder = Recorder.Builder()
+            .setQualitySelector(
+                QualitySelector.fromOrderedList(listOf(Quality.FHD, Quality.HD, Quality.SD))
+            )
+            .build()
+        val videoCapture = VideoCapture.Builder(recorder)
+            .setMirrorMode(
+                if (mirrorPreviewValue) MirrorMode.MIRROR_MODE_ON else MirrorMode.MIRROR_MODE_OFF
+            )
+            .build()
+        this.videoCapture.value = videoCapture
+
+        val session = SessionConfig.Builder(preview, imageCapture, imageAnalysis, videoCapture).apply {
             camera2Interop {
                 setCaptureRequestOption(
                     key = CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
@@ -130,6 +166,7 @@ actual class CameraPreviewController(
         camera.value = null
         imageCapture.value = null
         imageAnalysis.value = null
+        videoCapture.value = null
         surfaceRequests.value = null
     }
 }

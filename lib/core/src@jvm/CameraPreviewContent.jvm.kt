@@ -1,5 +1,6 @@
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -20,6 +21,10 @@ actual fun CameraPreviewContent(
     modifier: Modifier,
     mirrorPreview: Boolean,
 ) {
+    LaunchedEffect(controller, mirrorPreview) {
+        controller.setMirrorPreview(mirrorPreview)
+    }
+
     val frame by controller.frames.collectAsStateWithLifecycle()
     val bitmap = remember(frame) { frame?.toComposeImageBitmap() }
 

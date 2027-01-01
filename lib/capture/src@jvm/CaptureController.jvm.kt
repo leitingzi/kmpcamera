@@ -9,6 +9,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import type.CaptureState
 import type.CapturedPhoto
@@ -27,11 +28,13 @@ internal actual class PlatformCaptureController internal constructor() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var device: JvmCameraDevice? = null
+    private var mirrorPreview: Boolean = false
     private var callback: PhotoCaptureCallback? = null
     private var released = false
 
     /** Binds to the camera device currently used by the preview session. */
-    fun attach(device: JvmCameraDevice?) {
+    fun attach(device: JvmCameraDevice?, mirrorPreview: Boolean) {
+        this.mirrorPreview = mirrorPreview
         if (this.device === device) {
             return
         }
@@ -63,10 +66,11 @@ internal actual class PlatformCaptureController internal constructor() {
 
         CameraLogger.info("Capturing photo")
         state.value = current.copy(isCapturing = true)
+        val mirrored = mirrorPreview
 
         scope.launch {
             val photo = try {
-                device.captureImage()?.toCapturedPhoto()
+                device.captureImage()?.toCapturedPhoto(mirrored)
             } catch (throwable: Throwable) {
                 CameraLogger.error("Photo capture failed: ${throwable.message}", throwable)
                 null
@@ -102,7 +106,11 @@ internal actual class PlatformCaptureController internal constructor() {
     }
 }
 
-private fun BufferedImage.toCapturedPhoto(): CapturedPhoto {
+/**
+ * Flips the frame horizontally when [mirrored] is set so the photo looks like the mirrored
+ * preview (the JVM preview renders mirrored exactly when the mirror setting is on).
+ */
+private fun BufferedImage.toCapturedPhoto(mirrored: Boolean): CapturedPhoto {
     val encoded = if (colorModel.hasAlpha()) {
         val rgb = BufferedImage(width, height, BufferedImage.TYPE_3BYTE_BGR)
         val graphics = rgb.createGraphics()
@@ -117,19 +125,34 @@ private fun BufferedImage.toCapturedPhoto(): CapturedPhoto {
         this
     }
 
+    val finalImage = if (mirrored) encoded.mirrored() else encoded
+
     val bytes = ByteArrayOutputStream().use { output ->
-        if (!ImageIO.write(encoded, "jpg", output)) {
+        if (!ImageIO.write(finalImage, "jpg", output)) {
             throw IllegalStateException("Failed to encode captured photo")
         }
         output.toByteArray()
     }
 
     return CapturedPhoto(
-        image = encoded.toComposeImageBitmap(),
+        image = finalImage.toComposeImageBitmap(),
         bytes = bytes,
-        width = encoded.width,
-        height = encoded.height,
+        width = finalImage.width,
+        height = finalImage.height,
     )
+}
+
+private fun BufferedImage.mirrored(): BufferedImage {
+    val result = BufferedImage(width, height, BufferedImage.TYPE_3BYTE_BGR)
+    val graphics = result.createGraphics()
+    try {
+        graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+        graphics.scale(-1.0, 1.0)
+        graphics.drawImage(this, -width, 0, null)
+    } finally {
+        graphics.dispose()
+    }
+    return result
 }
 
 @Composable
@@ -139,8 +162,10 @@ internal actual fun rememberPlatformCaptureController(
     val controller = remember { PlatformCaptureController() }
 
     LaunchedEffect(previewController, controller) {
-        previewController.camera.collect { device ->
-            controller.attach(device)
+        combine(previewController.camera, previewController.mirrorPreview) { device, mirror ->
+            device to mirror
+        }.collect { (device, mirror) ->
+            controller.attach(device, mirror)
         }
     }
 

@@ -20,12 +20,25 @@ actual class CameraPreviewController {
     val camera: StateFlow<JvmCameraDevice?>
         field = MutableStateFlow<JvmCameraDevice?>(null)
 
+    /**
+     * Current mirror setting, exposed so capture/record modules can align their output with
+     * the preview (the preview is rendered mirrored exactly when this flag is set).
+     */
+    val mirrorPreview: StateFlow<Boolean>
+        field = MutableStateFlow(false)
+
     private var device: JvmCameraDevice? = null
     private var captureScope: CoroutineScope? = null
+
+    /** Records the preview mirror setting so capture/record modules can follow it. */
+    fun setMirrorPreview(mirrored: Boolean) {
+        mirrorPreview.value = mirrored
+    }
 
     actual suspend fun start(startConfig: CameraStartConfig): Unit = withContext(Dispatchers.IO) {
         stop()
 
+        mirrorPreview.value = startConfig.mirrorPreview
         val opened = openCamera(startConfig.lens, startConfig.previewResolution)
         device = opened
         camera.value = opened
