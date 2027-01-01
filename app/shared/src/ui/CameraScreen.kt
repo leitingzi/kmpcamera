@@ -1,7 +1,26 @@
 package org.example.kmpcamera.ui
 
+import CameraLogger
 import CameraPermissionInterceptor
+import CameraPreviewScope
 import CameraPreviewScreen
+import CameraSettings
+import CameraSettingsStore
+import CaptureController
+import ExposureController
+import FocusMeteringController
+import FrameAnalysisController
+import LogLevel
+import PhotoDeleteResult
+import PhotoListResult
+import PhotoReadResult
+import PhotoSaveRequest
+import PhotoSaveResult
+import PhotoStorage
+import PhotoStorageTarget
+import StoredPhoto
+import TorchController
+import ZoomController
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -14,9 +33,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AspectRatio
@@ -33,10 +55,12 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,20 +79,35 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import org.example.kmpcamera.getPlatform
 import rememberCameraPreviewScope
 import rememberCameraSettingsStore
 import rememberCaptureController
 import rememberExposureController
+import rememberFocusMeteringController
 import rememberFrameAnalysisController
+import rememberPhotoStorage
 import rememberTorchController
 import rememberZoomController
+import resetExposure
+import resetZoom
+import setLinearExposureTime
+import setLinearIso
+import setLinearWhiteBalance
 import toggle
+import toggleFlash
 import type.CaptureState
 import type.CaptureStorageMode
 import type.CaptureStoragePolicy
 import type.ExposureState
+import type.FlashMode
+import type.FlashState
+import type.FocusMeteringState
+import type.FrameAnalysisState
 import type.FrameAnalyzer
+import type.PhotoCaptureCallback
+import type.PhotoSaveState
 import type.TorchState
 import type.ZoomState
 import types.CameraLens
@@ -80,6 +119,55 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val CameraAccent = Color(0xFFF5D600)
+
+private val PreviewFpsPresets = listOf(15..24, 15..30, 24..30, 30..30, 60..60, 1..240)
+
+private enum class CameraFeaturePage(val label: String) {
+    Preview("Preview"),
+    Controls("Controls"),
+    Exposure("Exposure"),
+    Capture("Capture"),
+    Analysis("Analysis"),
+    Storage("Storage"),
+    Logs("Logs"),
+}
+
+/** Mutable test-only settings that are not persisted by the library. */
+private data class CameraTestConfig(
+    val previewFps: IntRange = 15..24,
+    val storageMode: CaptureStorageMode = CaptureStorageMode.Device,
+    val storageTarget: PhotoStorageTarget = PhotoStorageTarget.AppInternal,
+    val showGrid: Boolean = true,
+    val analyzerEnabled: Boolean = true,
+)
+
+/** All controllers of one preview session, shared with the feature test pages. */
+private class CameraTestSession(
+    val camera: CameraPreviewScope,
+    val settingsStore: CameraSettingsStore,
+    val torchController: TorchController,
+    val zoomController: ZoomController,
+    val exposureController: ExposureController,
+    val focusController: FocusMeteringController,
+    val captureController: CaptureController,
+    val analysisController: FrameAnalysisController,
+    val photoStorage: PhotoStorage,
+)
+
+/** All observable states of one preview session, shared with the feature test pages. */
+private data class CameraTestStates(
+    val cameraState: CameraState,
+    val settings: CameraSettings,
+    val torchState: TorchState,
+    val flashState: FlashState,
+    val zoomState: ZoomState,
+    val exposureState: ExposureState,
+    val focusState: FocusMeteringState,
+    val captureState: CaptureState,
+    val photoSaveState: PhotoSaveState,
+    val analysisState: FrameAnalysisState,
+    val logs: List<String>,
+)
 
 @Composable
 fun CameraScreen() {
@@ -96,13 +184,20 @@ fun CameraScreen() {
 fun CameraPreview() {
     val settingsStore = rememberCameraSettingsStore()
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
-    var lens by remember { mutableStateOf(CameraLens.BACK) }
     val overlayControls = remember { getPlatform().supportsPreviewOverlay }
+    var lens by remember { mutableStateOf(CameraLens.BACK) }
+    var config by remember { mutableStateOf(CameraTestConfig()) }
+    var logLevel by remember { mutableStateOf(CameraLogger.level) }
 
-    val startConfig = remember(settings.previewResolution, lens, settings.mirrorPreview) {
+    val startConfig = remember(
+        lens,
+        settings.previewResolution,
+        settings.mirrorPreview,
+        config.previewFps,
+    ) {
         CameraStartConfig(
             lens = lens,
-            previewFps = IntRange(15, 24),
+            previewFps = config.previewFps,
             previewResolution = settings.previewResolution,
             mirrorPreview = settings.mirrorPreview,
         )
@@ -112,6 +207,7 @@ fun CameraPreview() {
 
     val torchController = rememberTorchController(camera.controller)
     val torchState by torchController.state.collectAsStateWithLifecycle()
+    val flashState by torchController.flashState.collectAsStateWithLifecycle()
 
     val zoomController = rememberZoomController(camera.controller)
     val zoomState by zoomController.state.collectAsStateWithLifecycle()
@@ -119,7 +215,6 @@ fun CameraPreview() {
         value = zoomState.linearZoom,
         trackRange = 0f..1f,
     )
-
     LaunchedEffect(zoomState.linearZoom, zoomSliderState.isDragging) {
         if (!zoomSliderState.isDragging) {
             zoomSliderState.value = zoomState.linearZoom
@@ -132,59 +227,115 @@ fun CameraPreview() {
         value = exposureState.linearExposure,
         trackRange = 0f..1f,
     )
-
     LaunchedEffect(exposureState.linearExposure, exposureSliderState.isDragging) {
         if (!exposureSliderState.isDragging) {
             exposureSliderState.value = exposureState.linearExposure
         }
     }
 
+    val focusController = rememberFocusMeteringController(camera.controller)
+    val focusState by focusController.state.collectAsStateWithLifecycle()
+
+    val photoStorage = rememberPhotoStorage()
     val captureController = rememberCaptureController(
         previewController = camera.controller,
-        storagePolicy = CaptureStoragePolicy(mode = CaptureStorageMode.Device),
+        callback = PhotoCaptureCallback { photo ->
+            CameraLogger.info("Photo captured: ${photo.width}x${photo.height}, ${photo.sizeBytes} bytes")
+        },
+        storagePolicy = CaptureStoragePolicy(
+            mode = config.storageMode,
+            target = config.storageTarget,
+        ),
+        photoStorage = photoStorage,
     )
     val captureState by captureController.state.collectAsStateWithLifecycle()
+    val photoSaveState by captureController.photoSaveState.collectAsStateWithLifecycle()
 
-    rememberFrameAnalysisController(
-        previewController = camera.controller,
-        analyzer = FrameAnalyzer { frame ->
-            println("Frame size: ${frame.width}x${frame.height}")
-        },
+    val analysisController = rememberFrameAnalysisController(camera.controller)
+    val analysisState by analysisController.state.collectAsStateWithLifecycle()
+    DisposableEffect(analysisController, config.analyzerEnabled) {
+        if (config.analyzerEnabled) {
+            analysisController.setAnalyzer(FrameAnalyzer { frame ->
+                println("Frame size: ${frame.width}x${frame.height}")
+            })
+        }
+        onDispose { analysisController.setAnalyzer(null) }
+    }
+
+    val logs by CameraLogger.logs.collectAsStateWithLifecycle()
+    val session = CameraTestSession(
+        camera = camera,
+        settingsStore = settingsStore,
+        torchController = torchController,
+        zoomController = zoomController,
+        exposureController = exposureController,
+        focusController = focusController,
+        captureController = captureController,
+        analysisController = analysisController,
+        photoStorage = photoStorage,
     )
+    val states = CameraTestStates(
+        cameraState = cameraState,
+        settings = settings,
+        torchState = torchState,
+        flashState = flashState,
+        zoomState = zoomState,
+        exposureState = exposureState,
+        focusState = focusState,
+        captureState = captureState,
+        photoSaveState = photoSaveState,
+        analysisState = analysisState,
+        logs = logs,
+    )
+    val onSwitchLens = {
+        lens = if (lens == CameraLens.BACK) CameraLens.FRONT else CameraLens.BACK
+    }
 
     CameraPreviewLayout(
         cameraState = cameraState,
-        lens = lens,
-        previewResolution = settings.previewResolution,
-        onPreviewResolutionChange = settingsStore::setPreviewResolution,
-        mirrorPreview = settings.mirrorPreview,
-        onMirrorPreviewChange = settingsStore::setMirrorPreview,
+        lens = cameraState.lens,
         torchState = torchState,
-        zoomState = zoomState,
-        zoomSliderState = zoomSliderState,
-        exposureState = exposureState,
-        exposureSliderState = exposureSliderState,
         captureState = captureState,
         overlayControls = overlayControls,
+        showGrid = config.showGrid,
         onStart = camera::start,
         onStop = camera::stop,
-        onSwitchLens = {
-            lens = if (lens == CameraLens.BACK) CameraLens.FRONT else CameraLens.BACK
-        },
+        onSwitchLens = onSwitchLens,
         onToggleTorch = torchController::toggle,
-        onZoomChange = { value ->
-            zoomSliderState.value = value
-            zoomController.setLinearZoom(value)
-        },
-        onExposureChange = { value ->
-            exposureSliderState.value = value
-            exposureController.setLinearExposure(value)
-        },
         onCapture = captureController::capture,
         previewContent = {
             CameraPreviewScreen(
                 scope = camera,
                 modifier = Modifier.fillMaxSize()
+            )
+        },
+        featurePanel = { modifier ->
+            CameraFeaturePanel(
+                session = session,
+                states = states,
+                config = config,
+                onConfigChange = { config = it },
+                logLevel = logLevel,
+                onLogLevelChange = { level ->
+                    logLevel = level
+                    CameraLogger.level = level
+                },
+                zoomSliderState = zoomSliderState,
+                exposureSliderState = exposureSliderState,
+                onZoomChange = { value ->
+                    zoomSliderState.value = value
+                    zoomController.setLinearZoom(value)
+                },
+                onExposureChange = { value ->
+                    exposureSliderState.value = value
+                    exposureController.setLinearExposure(value)
+                },
+                onToggleTorch = torchController::toggle,
+                onSwitchLens = onSwitchLens,
+                onStart = camera::start,
+                onStop = camera::stop,
+                onCapture = captureController::capture,
+                modifier = modifier,
             )
         },
     )
@@ -194,25 +345,17 @@ fun CameraPreview() {
 private fun CameraPreviewLayout(
     cameraState: CameraState,
     lens: CameraLens,
-    previewResolution: PreviewResolution,
-    onPreviewResolutionChange: (PreviewResolution) -> Unit,
-    mirrorPreview: Boolean,
-    onMirrorPreviewChange: (Boolean) -> Unit,
     torchState: TorchState,
-    zoomState: ZoomState,
-    zoomSliderState: SliderState,
-    exposureState: ExposureState,
-    exposureSliderState: SliderState,
     captureState: CaptureState,
     overlayControls: Boolean,
+    showGrid: Boolean,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onSwitchLens: () -> Unit,
     onToggleTorch: () -> Unit,
-    onZoomChange: (Float) -> Unit,
-    onExposureChange: (Float) -> Unit,
     onCapture: () -> Unit,
     previewContent: @Composable () -> Unit,
+    featurePanel: @Composable (Modifier) -> Unit,
 ) {
     val previewActive = cameraState.previewState is CameraPreviewState.Active ||
         cameraState.previewState is CameraPreviewState.Starting
@@ -233,7 +376,7 @@ private fun CameraPreviewLayout(
             ) {
                 previewContent()
 
-                CameraGridOverlay()
+                if (showGrid) CameraGridOverlay()
 
                 AnimatedVisibility(
                     visible = controlsPanelVisible,
@@ -243,19 +386,7 @@ private fun CameraPreviewLayout(
                     enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
                     exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
                 ) {
-                    CameraControlsPanel(
-                        previewResolution = previewResolution,
-                        onPreviewResolutionChange = onPreviewResolutionChange,
-                        mirrorPreview = mirrorPreview,
-                        onMirrorPreviewChange = onMirrorPreviewChange,
-                        zoomState = zoomState,
-                        zoomSliderState = zoomSliderState,
-                        exposureState = exposureState,
-                        exposureSliderState = exposureSliderState,
-                        onZoomChange = onZoomChange,
-                        onExposureChange = onExposureChange,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    featurePanel(Modifier.fillMaxWidth())
                 }
 
                 CameraTopBar(
@@ -319,18 +450,8 @@ private fun CameraPreviewLayout(
                     enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
                     exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
                 ) {
-                    CameraControlsPanel(
-                        previewResolution = previewResolution,
-                        onPreviewResolutionChange = onPreviewResolutionChange,
-                        mirrorPreview = mirrorPreview,
-                        onMirrorPreviewChange = onMirrorPreviewChange,
-                        zoomState = zoomState,
-                        zoomSliderState = zoomSliderState,
-                        exposureState = exposureState,
-                        exposureSliderState = exposureSliderState,
-                        onZoomChange = onZoomChange,
-                        onExposureChange = onExposureChange,
-                        modifier = Modifier
+                    featurePanel(
+                        Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     )
@@ -342,7 +463,7 @@ private fun CameraPreviewLayout(
                         .weight(1f)
                 ) {
                     previewContent()
-                    CameraGridOverlay()
+                    if (showGrid) CameraGridOverlay()
                 }
 
                 CameraBottomPanel(
@@ -358,6 +479,986 @@ private fun CameraPreviewLayout(
                 )
             }
         }
+    }
+}
+
+/** Tabbed feature test panel: one page per group of library APIs. */
+@Composable
+private fun CameraFeaturePanel(
+    session: CameraTestSession,
+    states: CameraTestStates,
+    config: CameraTestConfig,
+    onConfigChange: (CameraTestConfig) -> Unit,
+    logLevel: LogLevel,
+    onLogLevelChange: (LogLevel) -> Unit,
+    zoomSliderState: SliderState,
+    exposureSliderState: SliderState,
+    onZoomChange: (Float) -> Unit,
+    onExposureChange: (Float) -> Unit,
+    onToggleTorch: () -> Unit,
+    onSwitchLens: () -> Unit,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    onCapture: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var page by remember { mutableStateOf(CameraFeaturePage.Preview) }
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp),
+        color = Color(0xF218181C),
+        contentColor = Color.White,
+        tonalElevation = 4.dp,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            PrimaryScrollableTabRow(
+                selectedTabIndex = page.ordinal,
+                containerColor = Color(0xFF101014),
+                contentColor = Color.White,
+                edgePadding = 8.dp,
+            ) {
+                CameraFeaturePage.entries.forEach { entry ->
+                    Tab(
+                        selected = page == entry,
+                        onClick = { page = entry },
+                        text = {
+                            Text(
+                                text = entry.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                            )
+                        },
+                        selectedContentColor = CameraAccent,
+                        unselectedContentColor = Color.White.copy(alpha = 0.65f),
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 340.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                when (page) {
+                    CameraFeaturePage.Preview -> PreviewFeaturePage(
+                        session = session,
+                        states = states,
+                        config = config,
+                        onConfigChange = onConfigChange,
+                        onSwitchLens = onSwitchLens,
+                        onStart = onStart,
+                        onStop = onStop,
+                    )
+
+                    CameraFeaturePage.Controls -> ControlsFeaturePage(
+                        session = session,
+                        states = states,
+                        zoomSliderState = zoomSliderState,
+                        onZoomChange = onZoomChange,
+                        onToggleTorch = onToggleTorch,
+                    )
+
+                    CameraFeaturePage.Exposure -> ExposureFeaturePage(
+                        session = session,
+                        states = states,
+                        exposureSliderState = exposureSliderState,
+                        onExposureChange = onExposureChange,
+                    )
+
+                    CameraFeaturePage.Capture -> CaptureFeaturePage(
+                        session = session,
+                        states = states,
+                        config = config,
+                        onConfigChange = onConfigChange,
+                        onCapture = onCapture,
+                    )
+
+                    CameraFeaturePage.Analysis -> AnalysisFeaturePage(
+                        states = states,
+                        config = config,
+                        onConfigChange = onConfigChange,
+                    )
+
+                    CameraFeaturePage.Storage -> StorageFeaturePage(
+                        session = session,
+                        states = states,
+                    )
+
+                    CameraFeaturePage.Logs -> LogsFeaturePage(
+                        states = states,
+                        logLevel = logLevel,
+                        onLogLevelChange = onLogLevelChange,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewFeaturePage(
+    session: CameraTestSession,
+    states: CameraTestStates,
+    config: CameraTestConfig,
+    onConfigChange: (CameraTestConfig) -> Unit,
+    onSwitchLens: () -> Unit,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+) {
+    FeatureSection("Preview session") {
+        FeatureRow("Preview", cameraPreviewStateLabel(states.cameraState.previewState))
+        FeatureRow("Lens", states.cameraState.lens.name)
+        FeatureRow("Resolution", states.cameraState.previewResolution.displayName)
+        FeatureRow("Mirror", states.cameraState.mirrorPreview.toString())
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FeatureActionButton("Start", onClick = onStart)
+            FeatureActionButton("Stop", onClick = onStop)
+            FeatureActionButton("Switch lens", onClick = onSwitchLens)
+        }
+    }
+
+    FeatureSection("Start config & settings") {
+        FeatureRow("FPS range", "${config.previewFps.first} - ${config.previewFps.last}")
+        FeatureChoiceRow(
+            options = PreviewFpsPresets,
+            selected = config.previewFps,
+            label = { "${it.first}-${it.last}" },
+            onSelect = { onConfigChange(config.copy(previewFps = it)) },
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        ResolutionSelector(
+            previewResolution = states.settings.previewResolution,
+            onPreviewResolutionChange = session.settingsStore::setPreviewResolution,
+        )
+        FeatureSwitchRow(
+            label = "Mirror preview",
+            checked = states.settings.mirrorPreview,
+            onCheckedChange = session.settingsStore::setMirrorPreview,
+        )
+        FeatureSwitchRow(
+            label = "Grid overlay",
+            checked = config.showGrid,
+            onCheckedChange = { onConfigChange(config.copy(showGrid = it)) },
+        )
+    }
+
+    FeatureSection("Scope API (runtime, not persisted)") {
+        Text(
+            text = "Direct scope calls are replaced by the next persisted settings change.",
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.6f),
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FeatureActionButton("Cycle resolution") {
+                val options = PreviewResolution.options
+                val index = options.indexOf(states.cameraState.previewResolution)
+                session.camera.setPreviewResolution(options[(index + 1) % options.size])
+            }
+            FeatureActionButton("Toggle mirror") {
+                session.camera.setMirrorPreview(!states.cameraState.mirrorPreview)
+            }
+            FeatureActionButton("Reload settings", onClick = session.settingsStore::reload)
+        }
+    }
+}
+
+@Composable
+private fun ControlsFeaturePage(
+    session: CameraTestSession,
+    states: CameraTestStates,
+    zoomSliderState: SliderState,
+    onZoomChange: (Float) -> Unit,
+    onToggleTorch: () -> Unit,
+) {
+    val torchAvailable = states.torchState != TorchState.Unavailable
+    FeatureSection("Torch (continuous light)") {
+        FeatureRow("State", states.torchState.name)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FeatureActionButton(
+                "On",
+                onClick = { session.torchController.setTorch(true) },
+                enabled = torchAvailable,
+            )
+            FeatureActionButton(
+                "Off",
+                onClick = { session.torchController.setTorch(false) },
+                enabled = torchAvailable,
+            )
+            FeatureActionButton("Toggle", onClick = onToggleTorch, enabled = torchAvailable)
+        }
+    }
+
+    FeatureSection("Photo flash") {
+        FeatureRow("Mode", states.flashState.mode.name)
+        FeatureRow(
+            "Supported",
+            states.flashState.supportedModes.joinToString { it.name }.ifEmpty { "N/A" },
+        )
+        FeatureChoiceRow(
+            options = FlashMode.entries.toList(),
+            selected = states.flashState.mode,
+            label = { it.name },
+            enabled = { it in states.flashState.supportedModes },
+            onSelect = session.torchController::setFlashMode,
+        )
+        FeatureActionButton(
+            text = "Cycle flash (toggleFlash)",
+            onClick = session.torchController::toggleFlash,
+            enabled = states.flashState.isAvailable,
+        )
+    }
+
+    val zoom = states.zoomState
+    FeatureSection("Zoom") {
+        FeatureRow("Ratio", "${formatDecimal(zoom.zoomRatio)}x")
+        FeatureRow("Range", "${formatDecimal(zoom.minZoomRatio)}x - ${formatDecimal(zoom.maxZoomRatio)}x")
+        FeatureRow("Linear", formatDecimal(zoom.linearZoom))
+        CameraSliderRow(
+            icon = Icons.Filled.ZoomIn,
+            label = "Zoom",
+            sliderState = zoomSliderState,
+            enabled = zoom.isAvailable,
+            onValueChange = onZoomChange,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FeatureActionButton(
+                "-0.5x",
+                onClick = { session.zoomController.setZoomRatio(zoom.zoomRatio - 0.5f) },
+                enabled = zoom.isAvailable,
+            )
+            FeatureActionButton(
+                "+0.5x",
+                onClick = { session.zoomController.setZoomRatio(zoom.zoomRatio + 0.5f) },
+                enabled = zoom.isAvailable,
+            )
+            FeatureActionButton(
+                "Reset",
+                onClick = session.zoomController::resetZoom,
+                enabled = zoom.isAvailable,
+            )
+        }
+    }
+
+    val focus = states.focusState
+    FeatureSection("Focus & metering") {
+        FeatureRow("Focus / metering", "${focus.focusSupported} / ${focus.meteringSupported}")
+        FeatureRow(
+            "Point",
+            focus.point?.let { "${formatDecimal(it.x)}, ${formatDecimal(it.y)}" } ?: "Auto",
+        )
+        FeatureRow("Manual focus", focus.manualFocusSupported.toString())
+        FeatureRow(
+            "Focus distance",
+            "${formatDecimal(focus.minFocusDistance)} - ${formatDecimal(focus.maxFocusDistance)} m",
+        )
+        Text(
+            text = "Tap a cell to call focusAndMeterAt(x, y)",
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.6f),
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            repeat(3) { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    repeat(3) { column ->
+                        FeatureActionButton(
+                            text = "${row + 1}-${column + 1}",
+                            onClick = {
+                                session.focusController.focusAndMeterAt(
+                                    x = (column + 0.5f) / 3f,
+                                    y = (row + 0.5f) / 3f,
+                                )
+                            },
+                            enabled = focus.isAvailable,
+                            highlighted = focus.point?.let {
+                                abs(it.x - (column + 0.5f) / 3f) < 0.01f &&
+                                    abs(it.y - (row + 0.5f) / 3f) < 0.01f
+                            } ?: false,
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FeatureActionButton(
+                "Reset focus",
+                onClick = session.focusController::resetFocusAndMetering,
+                enabled = focus.isAvailable,
+            )
+            FeatureActionButton(
+                "Reset manual",
+                onClick = session.focusController::resetManualFocus,
+                enabled = focus.manualFocusSupported,
+            )
+        }
+        FeatureRow("Lens position", formatDecimal(focus.linearFocus))
+        FeatureSlider(
+            label = "Manual focus (0 = closest, 1 = farthest)",
+            value = focus.linearFocus,
+            enabled = focus.manualFocusSupported,
+            onValueChange = session.focusController::setLinearManualFocus,
+        )
+    }
+}
+
+@Composable
+private fun ExposureFeaturePage(
+    session: CameraTestSession,
+    states: CameraTestStates,
+    exposureSliderState: SliderState,
+    onExposureChange: (Float) -> Unit,
+) {
+    val exposure = states.exposureState
+    val controller = session.exposureController
+    FeatureSection("Exposure compensation") {
+        FeatureRow("EV", formatExposure(exposure.exposureCompensation))
+        FeatureRow(
+            "EV range",
+            "${formatExposure(exposure.minExposureCompensation)} - " +
+                formatExposure(exposure.maxExposureCompensation),
+        )
+        CameraSliderRow(
+            icon = Icons.Filled.Exposure,
+            label = "EV ${formatExposure(exposure.exposureCompensation)}",
+            sliderState = exposureSliderState,
+            enabled = exposure.isAvailable,
+            onValueChange = onExposureChange,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FeatureActionButton(
+                "Set 0 EV",
+                onClick = { controller.setExposureCompensation(0f) },
+                enabled = exposure.isAvailable,
+            )
+            FeatureActionButton(
+                "Reset EV",
+                onClick = controller::resetExposure,
+                enabled = exposure.isAvailable,
+            )
+        }
+    }
+
+    FeatureSection("Manual exposure, ISO & white balance") {
+        FeatureRow("Manual exposure", exposure.isManualExposure.toString())
+        FeatureRow(
+            "Time",
+            "${formatDecimal(exposure.exposureTimeMs)} ms " +
+                "(${formatDecimal(exposure.minExposureTimeMs)}-${formatDecimal(exposure.maxExposureTimeMs)})",
+        )
+        FeatureSlider(
+            label = "Exposure time (linear)",
+            value = exposure.linearExposureTime,
+            enabled = exposure.manualExposureSupported,
+            onValueChange = controller::setLinearExposureTime,
+        )
+        FeatureRow("ISO", "${exposure.iso} (${exposure.minIso}-${exposure.maxIso})")
+        FeatureSlider(
+            label = "ISO (linear)",
+            value = exposure.linearIso,
+            enabled = exposure.isoSupported,
+            onValueChange = controller::setLinearIso,
+        )
+        FeatureRow(
+            "White balance",
+            "${exposure.whiteBalanceMode.name}, ${exposure.colorTemperature} K " +
+                "(${exposure.minColorTemperature}-${exposure.maxColorTemperature})",
+        )
+        FeatureSlider(
+            label = "Kelvin (linear)",
+            value = exposure.linearWhiteBalance,
+            enabled = exposure.whiteBalanceSupported,
+            onValueChange = controller::setLinearWhiteBalance,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FeatureActionButton("Auto exposure", onClick = controller::setAutoExposure)
+            FeatureActionButton("Auto WB", onClick = controller::setAutoWhiteBalance)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FeatureActionButton(
+                "Mid time",
+                onClick = {
+                    controller.setExposureTime(
+                        (exposure.minExposureTimeMs + exposure.maxExposureTimeMs) / 2f
+                    )
+                },
+                enabled = exposure.manualExposureSupported,
+            )
+            FeatureActionButton(
+                "Mid ISO",
+                onClick = { controller.setIso((exposure.minIso + exposure.maxIso) / 2) },
+                enabled = exposure.isoSupported,
+            )
+            FeatureActionButton(
+                "Mid Kelvin",
+                onClick = {
+                    controller.setColorTemperature(
+                        (exposure.minColorTemperature + exposure.maxColorTemperature) / 2
+                    )
+                },
+                enabled = exposure.whiteBalanceSupported,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CaptureFeaturePage(
+    session: CameraTestSession,
+    states: CameraTestStates,
+    config: CameraTestConfig,
+    onConfigChange: (CameraTestConfig) -> Unit,
+    onCapture: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val capture = states.captureState
+    val photo = capture.lastPhoto
+    FeatureSection("Capture") {
+        FeatureRow("Available", capture.isAvailable.toString())
+        FeatureRow("Capturing", capture.isCapturing.toString())
+        FeatureRow("Last photo", photo?.let { "${it.width}x${it.height}, ${it.sizeBytes} B" } ?: "N/A")
+        FeatureActionButton(
+            text = "Capture",
+            onClick = onCapture,
+            enabled = capture.isAvailable && !capture.isCapturing,
+        )
+        if (photo != null) {
+            Image(
+                bitmap = photo.image,
+                contentDescription = "Last captured photo",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(RoundedCornerShape(8.dp)),
+            )
+        }
+    }
+
+    val save = states.photoSaveState
+    FeatureSection("Capture storage policy & manual save") {
+        FeatureRow("Saving", save.isSaving.toString())
+        FeatureRow("Last stored", save.lastStoredPhoto?.fileName ?: "N/A")
+        FeatureRow("Last error", save.lastError ?: "N/A")
+        FeatureChoiceRow(
+            options = CaptureStorageMode.entries.toList(),
+            selected = config.storageMode,
+            label = { it.name },
+            onSelect = { onConfigChange(config.copy(storageMode = it)) },
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        FeatureChoiceRow(
+            options = PhotoStorageTarget.entries.toList(),
+            selected = config.storageTarget,
+            label = { it.name },
+            enabled = { it in session.photoStorage.supportedTargets },
+            onSelect = { onConfigChange(config.copy(storageTarget = it)) },
+        )
+        FeatureActionButton(
+            text = "Manual savePhoto()",
+            onClick = {
+                photo?.let {
+                    scope.launch {
+                        session.captureController.savePhoto(it, config.storageTarget)
+                    }
+                }
+            },
+            enabled = photo != null,
+        )
+    }
+}
+
+@Composable
+private fun AnalysisFeaturePage(
+    states: CameraTestStates,
+    config: CameraTestConfig,
+    onConfigChange: (CameraTestConfig) -> Unit,
+) {
+    val analysis = states.analysisState
+    val frame = analysis.lastFrame
+    FeatureSection("Frame analysis") {
+        FeatureRow("Available", analysis.isAvailable.toString())
+        FeatureRow("Frames", analysis.frameCount.toString())
+        FeatureRow("FPS", formatDecimal(analysis.fps, 1))
+        FeatureRow(
+            "Last frame",
+            frame?.let { "${it.width}x${it.height}, ${it.rotationDegrees} deg" } ?: "N/A",
+        )
+        FeatureRow("Luminance", frame?.let { formatDecimal(it.averageLuminance) } ?: "N/A")
+        FeatureSwitchRow(
+            label = "Analyzer callback (setAnalyzer)",
+            checked = config.analyzerEnabled,
+            onCheckedChange = { onConfigChange(config.copy(analyzerEnabled = it)) },
+        )
+        Text(
+            text = "The callback receives each CameraFrame and prints its size; state above " +
+                "is tracked by the analysis module even when the callback is off.",
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.6f),
+        )
+    }
+}
+
+@Composable
+private fun StorageFeaturePage(
+    session: CameraTestSession,
+    states: CameraTestStates,
+) {
+    val scope = rememberCoroutineScope()
+    val storage = session.photoStorage
+    var target by remember { mutableStateOf(PhotoStorageTarget.AppInternal) }
+    var message by remember { mutableStateOf("No storage operation yet") }
+    var stored by remember { mutableStateOf<List<StoredPhoto>>(emptyList()) }
+
+    FeatureSection("PhotoStorage CRUD") {
+        FeatureRow("Supported targets", storage.supportedTargets.joinToString { it.name })
+        FeatureChoiceRow(
+            options = PhotoStorageTarget.entries.toList(),
+            selected = target,
+            label = { it.name },
+            enabled = { it in storage.supportedTargets },
+            onSelect = { target = it },
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FeatureActionButton("List") {
+                scope.launch {
+                    message = when (val result = storage.list(target)) {
+                        is PhotoListResult.Success -> {
+                            stored = result.photos
+                            "List: ${result.photos.size} photo(s)"
+                        }
+                        is PhotoListResult.Failure -> "List failed: ${result.message}"
+                    }
+                }
+            }
+            FeatureActionButton("Save") {
+                val photo = states.captureState.lastPhoto
+                if (photo == null) {
+                    message = "Capture a photo first"
+                } else {
+                    scope.launch {
+                        message = when (
+                            val result = storage.save(
+                                PhotoSaveRequest(
+                                    bytes = photo.bytes,
+                                    mimeType = photo.mimeType,
+                                    target = target,
+                                )
+                            )
+                        ) {
+                            is PhotoSaveResult.Success -> {
+                                stored = stored + result.photo
+                                "Saved: ${result.photo.fileName} (${result.photo.sizeBytes} B)"
+                            }
+                            is PhotoSaveResult.Failure -> "Save failed: ${result.message}"
+                        }
+                    }
+                }
+            }
+            FeatureActionButton("Read") {
+                val first = stored.firstOrNull()
+                if (first == null) {
+                    message = "List or save a photo first"
+                } else {
+                    scope.launch {
+                        message = when (val result = storage.read(first)) {
+                            is PhotoReadResult.Success ->
+                                "Read: ${result.content.fileName}, ${result.content.bytes.size} B"
+                            is PhotoReadResult.Failure -> "Read failed: ${result.message}"
+                        }
+                    }
+                }
+            }
+            FeatureActionButton("Delete") {
+                val first = stored.firstOrNull()
+                if (first == null) {
+                    message = "List or save a photo first"
+                } else {
+                    scope.launch {
+                        message = when (val result = storage.delete(first)) {
+                            PhotoDeleteResult.Success -> {
+                                stored = stored - first
+                                "Deleted: ${first.fileName}"
+                            }
+                            is PhotoDeleteResult.Failure -> "Delete failed: ${result.message}"
+                        }
+                    }
+                }
+            }
+        }
+        FeatureRow("Result", message)
+        FeatureRow("Entries", stored.size.toString())
+        stored.take(8).forEach { photo ->
+            FeatureRow(photo.fileName, "${photo.target.name}, ${photo.sizeBytes} B")
+            FeatureRow("URI", photo.uri ?: "N/A")
+        }
+    }
+}
+
+@Composable
+private fun LogsFeaturePage(
+    states: CameraTestStates,
+    logLevel: LogLevel,
+    onLogLevelChange: (LogLevel) -> Unit,
+) {
+    FeatureSection("Diagnostics & CameraLogger") {
+        FeatureRow("Platform", getPlatform().name)
+        FeatureRow("Preview overlay", getPlatform().supportsPreviewOverlay.toString())
+        FeatureRow("Log level", logLevel.name)
+        FeatureChoiceRow(
+            options = LogLevel.entries.toList(),
+            selected = logLevel,
+            label = { it.name },
+            onSelect = onLogLevelChange,
+        )
+        FeatureActionButton("Clear logs", onClick = CameraLogger::clearLogs)
+        FeatureRow("Entries", states.logs.size.toString())
+    }
+    FeatureSection("Recent logs") {
+        val recent = states.logs.takeLast(20).asReversed()
+        if (recent.isEmpty()) {
+            Text(
+                text = "No logs yet",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.6f),
+            )
+        }
+        recent.forEach { entry ->
+            Text(
+                text = entry,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.padding(vertical = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FeatureSection(
+    title: String,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = title.uppercase(),
+            color = CameraAccent,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        content()
+        Spacer(modifier = Modifier.height(8.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(Color.White.copy(alpha = 0.12f)),
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun FeatureRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.6f),
+            modifier = Modifier.weight(0.45f),
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(0.55f),
+        )
+    }
+}
+
+@Composable
+private fun FeatureActionButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    highlighted: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 32.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (highlighted) CameraAccent else Color.White.copy(alpha = 0.12f),
+            contentColor = if (highlighted) Color.Black else Color.White,
+            disabledContainerColor = Color.White.copy(alpha = 0.06f),
+            disabledContentColor = Color.White.copy(alpha = 0.35f),
+        ),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun <T> FeatureChoiceRow(
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: (T) -> Boolean = { true },
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        options.forEach { option ->
+            FeatureActionButton(
+                text = label(option),
+                onClick = { onSelect(option) },
+                enabled = enabled(option),
+                highlighted = option == selected,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FeatureSwitchRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = Color.White,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled,
+            modifier = Modifier.semantics { contentDescription = label },
+        )
+    }
+}
+
+@Composable
+private fun FeatureSlider(
+    label: String,
+    value: Float,
+    enabled: Boolean,
+    onValueChange: (Float) -> Unit,
+) {
+    val sliderState = rememberSliderState(value = value, trackRange = 0f..1f)
+    LaunchedEffect(value, sliderState.isDragging) {
+        if (!sliderState.isDragging) {
+            sliderState.value = value
+        }
+    }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (enabled) Color.White else Color.White.copy(alpha = 0.5f),
+        )
+        Slider(
+            state = sliderState,
+            enabled = enabled,
+            colors = cameraSliderColors(),
+            onValueChange = { newValue ->
+                sliderState.value = newValue
+                onValueChange(newValue)
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun ResolutionSelector(
+    previewResolution: PreviewResolution,
+    onPreviewResolutionChange: (PreviewResolution) -> Unit,
+) {
+    var resolutionMenuExpanded by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.AspectRatio,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.85f),
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = "Resolution",
+            style = MaterialTheme.typography.labelMedium,
+            color = Color.White,
+            modifier = Modifier.width(86.dp),
+        )
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = Color.White.copy(alpha = 0.12f),
+                contentColor = Color.White,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = "Select preview resolution",
+                        onClick = { resolutionMenuExpanded = true },
+                    )
+                    .semantics {
+                        contentDescription = "Preview resolution ${previewResolution.displayName}"
+                    },
+            ) {
+                Row(
+                    modifier = Modifier.padding(
+                        start = 12.dp,
+                        end = 6.dp,
+                        top = 8.dp,
+                        bottom = 8.dp,
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = previewResolution.displayName,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.ArrowDropDown,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            DropdownMenu(
+                expanded = resolutionMenuExpanded,
+                onDismissRequest = { resolutionMenuExpanded = false },
+            ) {
+                PreviewResolution.options.forEach { resolution ->
+                    DropdownMenuItem(
+                        text = { Text(resolution.displayName) },
+                        onClick = {
+                            resolutionMenuExpanded = false
+                            onPreviewResolutionChange(resolution)
+                        },
+                        leadingIcon = {
+                            if (resolution == previewResolution) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.size(18.dp))
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CameraSliderRow(
+    icon: ImageVector,
+    label: String,
+    sliderState: SliderState,
+    enabled: Boolean,
+    onValueChange: (Float) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (enabled) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.35f),
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (enabled) Color.White else Color.White.copy(alpha = 0.5f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(86.dp),
+        )
+        Slider(
+            state = sliderState,
+            onValueChange = onValueChange,
+            enabled = enabled,
+            colors = cameraSliderColors(),
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
@@ -468,221 +1569,6 @@ private fun CameraTopBar(
                 highlighted = controlsPanelVisible,
             )
         }
-    }
-}
-
-@Composable
-private fun CameraControlsPanel(
-    previewResolution: PreviewResolution,
-    onPreviewResolutionChange: (PreviewResolution) -> Unit,
-    mirrorPreview: Boolean,
-    onMirrorPreviewChange: (Boolean) -> Unit,
-    zoomState: ZoomState,
-    zoomSliderState: SliderState,
-    exposureState: ExposureState,
-    exposureSliderState: SliderState,
-    onZoomChange: (Float) -> Unit,
-    onExposureChange: (Float) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var resolutionMenuExpanded by remember { mutableStateOf(false) }
-
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp),
-        color = Color(0xF218181C),
-        contentColor = Color.White,
-        tonalElevation = 4.dp,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-        ) {
-            CameraSliderRow(
-                icon = Icons.Filled.ZoomIn,
-                label = if (zoomState.isAvailable) {
-                    "Zoom ${zoomState.zoomRatio}x"
-                } else {
-                    "Zoom N/A"
-                },
-                sliderState = zoomSliderState,
-                enabled = zoomState.isAvailable,
-                onValueChange = onZoomChange,
-            )
-
-            CameraSliderRow(
-                icon = Icons.Filled.Exposure,
-                label = if (exposureState.isAvailable) {
-                    "EV ${formatExposure(exposureState.exposureCompensation)}"
-                } else {
-                    "Exposure N/A"
-                },
-                sliderState = exposureSliderState,
-                enabled = exposureState.isAvailable,
-                onValueChange = onExposureChange,
-            )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.AspectRatio,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Resolution",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White,
-                    modifier = Modifier.width(86.dp),
-                )
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.CenterEnd,
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color.White.copy(alpha = 0.12f),
-                        contentColor = Color.White,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(
-                                role = Role.Button,
-                                onClickLabel = "Select preview resolution",
-                                onClick = { resolutionMenuExpanded = true },
-                            )
-                            .semantics {
-                                contentDescription =
-                                    "Preview resolution ${previewResolution.displayName}"
-                            },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(
-                                start = 12.dp,
-                                end = 6.dp,
-                                top = 8.dp,
-                                bottom = 8.dp,
-                            ),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = previewResolution.displayName,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            Icon(
-                                imageVector = Icons.Filled.ArrowDropDown,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
-
-                    DropdownMenu(
-                        expanded = resolutionMenuExpanded,
-                        onDismissRequest = { resolutionMenuExpanded = false },
-                    ) {
-                        PreviewResolution.options.forEach { resolution ->
-                            DropdownMenuItem(
-                                text = { Text(resolution.displayName) },
-                                onClick = {
-                                    resolutionMenuExpanded = false
-                                    onPreviewResolutionChange(resolution)
-                                },
-                                leadingIcon = {
-                                    if (resolution == previewResolution) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Check,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    } else {
-                                        Spacer(modifier = Modifier.size(18.dp))
-                                    }
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Flip,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Mirror",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White,
-                    modifier = Modifier.weight(1f),
-                )
-                Switch(
-                    checked = mirrorPreview,
-                    onCheckedChange = onMirrorPreviewChange,
-                    modifier = Modifier.semantics {
-                        contentDescription = if (mirrorPreview) {
-                            "Preview mirror on"
-                        } else {
-                            "Preview mirror off"
-                        }
-                    },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CameraSliderRow(
-    icon: ImageVector,
-    label: String,
-    sliderState: SliderState,
-    enabled: Boolean,
-    onValueChange: (Float) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (enabled) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.35f),
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (enabled) Color.White else Color.White.copy(alpha = 0.5f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(86.dp),
-        )
-        Slider(
-            state = sliderState,
-            onValueChange = onValueChange,
-            enabled = enabled,
-            colors = cameraSliderColors(),
-            modifier = Modifier.weight(1f),
-        )
     }
 }
 
@@ -903,6 +1789,13 @@ private fun cameraStatusMessage(state: CameraPreviewState): String? = when (stat
     is CameraPreviewState.Failed -> state.message
 }
 
+private fun cameraPreviewStateLabel(state: CameraPreviewState): String = when (state) {
+    CameraPreviewState.Active -> "Active"
+    CameraPreviewState.Starting -> "Starting"
+    CameraPreviewState.Idle -> "Idle"
+    is CameraPreviewState.Failed -> "Failed: ${state.message}"
+}
+
 @Composable
 private fun CameraPreviewPlaceholder() {
     Box(
@@ -922,29 +1815,6 @@ private fun CameraPreviewPlaceholder() {
 @Preview(showBackground = true)
 @Composable
 private fun CameraPreviewLayoutPreview() {
-    val zoomState = remember {
-        ZoomState(
-            zoomRatio = 1.5f,
-            minZoomRatio = 1f,
-            maxZoomRatio = 4f,
-        )
-    }
-    val zoomSliderState = rememberSliderState(
-        value = zoomState.linearZoom,
-        trackRange = 0f..1f,
-    )
-    val exposureState = remember {
-        ExposureState(
-            exposureCompensation = 0.5f,
-            minExposureCompensation = -2f,
-            maxExposureCompensation = 2f,
-        )
-    }
-    val exposureSliderState = rememberSliderState(
-        value = exposureState.linearExposure,
-        trackRange = 0f..1f,
-    )
-
     MaterialTheme {
         CameraPreviewLayout(
             cameraState = CameraState(
@@ -952,25 +1822,21 @@ private fun CameraPreviewLayoutPreview() {
                 previewState = CameraPreviewState.Active,
             ),
             lens = CameraLens.BACK,
-            previewResolution = PreviewResolution.RECOMMENDED,
-            onPreviewResolutionChange = {},
-            mirrorPreview = false,
-            onMirrorPreviewChange = {},
             torchState = TorchState.Off,
-            zoomState = zoomState,
-            zoomSliderState = zoomSliderState,
-            exposureState = exposureState,
-            exposureSliderState = exposureSliderState,
             captureState = CaptureState(isAvailable = true),
             overlayControls = true,
+            showGrid = true,
             onStart = {},
             onStop = {},
             onSwitchLens = {},
             onToggleTorch = {},
-            onZoomChange = { zoomSliderState.value = it },
-            onExposureChange = { exposureSliderState.value = it },
             onCapture = {},
             previewContent = { CameraPreviewPlaceholder() },
+            featurePanel = { modifier ->
+                Surface(modifier = modifier.fillMaxWidth(), color = Color(0xF218181C)) {
+                    Text("Feature test pages", color = Color.White)
+                }
+            },
         )
     }
 }
@@ -984,4 +1850,13 @@ private fun formatExposure(ev: Float): String {
     }
     val absolute = abs(tenths)
     return "$sign${absolute / 10}.${absolute % 10}"
+}
+
+private fun formatDecimal(value: Float, decimals: Int = 2): String {
+    val factor = if (decimals == 1) 10 else 100
+    val scaled = (value * factor).roundToInt()
+    val absolute = abs(scaled)
+    val sign = if (scaled < 0) "-" else ""
+    val fraction = (absolute % factor).toString().padStart(if (decimals == 1) 1 else 2, '0')
+    return "$sign${absolute / factor}.$fraction"
 }

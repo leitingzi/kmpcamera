@@ -12,6 +12,7 @@ dependencies:
   - //lib/storage
   - //lib/controls
   - //lib/permission
+  - //lib/logger
   - $compose.runtime
   - $compose.foundation
   - $compose.material3
