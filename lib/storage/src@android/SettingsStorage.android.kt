@@ -19,6 +19,13 @@ actual fun rememberSettingsStorage(): SettingsStorage {
 private class SharedPreferencesSettingsStorage(
     private val preferences: SharedPreferences,
 ) : SettingsStorage {
+
+    override fun remove(key: String) {
+        preferences.edit {
+            remove(key)
+        }
+    }
+
     override fun getString(key: String): String? {
         return preferences.getString(key, null)
     }
@@ -26,12 +33,6 @@ private class SharedPreferencesSettingsStorage(
     override fun putString(key: String, value: String) {
         preferences.edit {
             putString(key, value)
-        }
-    }
-
-    override fun remove(key: String) {
-        preferences.edit {
-            remove(key)
         }
     }
 

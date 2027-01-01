@@ -12,17 +12,17 @@ actual fun rememberSettingsStorage(): SettingsStorage {
 private class PreferencesSettingsStorage : SettingsStorage {
     private val preferences: Preferences = Preferences.userRoot().node("org/example/kmpcamera/settings")
 
+    override fun remove(key: String) {
+        preferences.remove(key)
+        preferences.flush()
+    }
+
     override fun getString(key: String): String? {
         return preferences.get(key, null)
     }
 
     override fun putString(key: String, value: String) {
         preferences.put(key, value)
-        preferences.flush()
-    }
-
-    override fun remove(key: String) {
-        preferences.remove(key)
         preferences.flush()
     }
 

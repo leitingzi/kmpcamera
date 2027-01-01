@@ -20,7 +20,15 @@ import PhotoSaveRequest
 import PhotoStorage
 import PhotoStorageTarget
 import StoredPhoto
+import StoredVideo
 import TorchController
+import VideoDeleteResult
+import VideoListResult
+import VideoReadResult
+import VideoSaveResult
+import VideoSaveRequest
+import VideoStorage
+import VideoStorageTarget
 import ZoomController
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -90,6 +98,7 @@ import rememberFrameAnalysisController
 import rememberPhotoStorage
 import rememberRecordController
 import rememberTorchController
+import rememberVideoStorage
 import rememberZoomController
 import resetExposure
 import resetZoom
@@ -110,9 +119,12 @@ import type.FrameAnalyzer
 import type.PhotoCaptureCallback
 import type.PhotoSaveState
 import type.RecordState
+import type.RecordStorageMode
+import type.RecordStoragePolicy
 import type.RecordedVideo
 import type.TorchState
 import type.VideoRecordCallback
+import type.VideoSaveState
 import type.ZoomState
 import types.CameraLens
 import types.CameraPreviewState
@@ -141,6 +153,8 @@ private data class CameraTestConfig(
     val previewFps: IntRange = 15..24,
     val storageMode: CaptureStorageMode = CaptureStorageMode.Device,
     val storageTarget: PhotoStorageTarget = PhotoStorageTarget.AppInternal,
+    val recordStorageMode: RecordStorageMode = RecordStorageMode.MemoryOnly,
+    val recordStorageTarget: VideoStorageTarget = VideoStorageTarget.AppInternal,
     val showGrid: Boolean = true,
     val analyzerEnabled: Boolean = true,
 )
@@ -157,6 +171,7 @@ private class CameraTestSession(
     val recordController: RecordController,
     val analysisController: FrameAnalysisController,
     val photoStorage: PhotoStorage,
+    val videoStorage: VideoStorage,
 )
 
 /** All observable states of one preview session, shared with the feature test pages. */
@@ -171,6 +186,7 @@ private data class CameraTestStates(
     val captureState: CaptureState,
     val photoSaveState: PhotoSaveState,
     val recordState: RecordState,
+    val videoSaveState: VideoSaveState,
     val analysisState: FrameAnalysisState,
     val logs: List<String>,
 )
@@ -243,6 +259,7 @@ fun CameraPreview() {
     val focusState by focusController.state.collectAsStateWithLifecycle()
 
     val photoStorage = rememberPhotoStorage()
+    val videoStorage = rememberVideoStorage()
     val captureController = rememberCaptureController(
         previewController = camera.controller,
         callback = PhotoCaptureCallback { photo ->
@@ -264,8 +281,14 @@ fun CameraPreview() {
                 "Video recorded: ${video.width}x${video.height}, ${video.durationMs} ms, ${video.sizeBytes} bytes"
             )
         },
+        storagePolicy = RecordStoragePolicy(
+            mode = config.recordStorageMode,
+            target = config.recordStorageTarget,
+        ),
+        videoStorage = videoStorage,
     )
     val recordState by recordController.state.collectAsStateWithLifecycle()
+    val videoSaveState by recordController.videoSaveState.collectAsStateWithLifecycle()
 
     val analysisController = rememberFrameAnalysisController(camera.controller)
     val analysisState by analysisController.state.collectAsStateWithLifecycle()
@@ -290,6 +313,7 @@ fun CameraPreview() {
         recordController = recordController,
         analysisController = analysisController,
         photoStorage = photoStorage,
+        videoStorage = videoStorage,
     )
     val states = CameraTestStates(
         cameraState = cameraState,
@@ -302,6 +326,7 @@ fun CameraPreview() {
         captureState = captureState,
         photoSaveState = photoSaveState,
         recordState = recordState,
+        videoSaveState = videoSaveState,
         analysisState = analysisState,
         logs = logs,
     )
@@ -1007,6 +1032,38 @@ private fun CaptureFeaturePage(
         }
     }
 
+    val videoSave = states.videoSaveState
+    FeatureSection("Record storage policy & manual save") {
+        FeatureRow("Saving", videoSave.isSaving.toString())
+        FeatureRow("Last stored", videoSave.lastStoredVideo?.fileName ?: "N/A")
+        FeatureRow("Last error", videoSave.lastError ?: "N/A")
+        FeatureChoiceRow(
+            options = RecordStorageMode.entries.toList(),
+            selected = config.recordStorageMode,
+            label = { it.name },
+            onSelect = { onConfigChange(config.copy(recordStorageMode = it)) },
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        FeatureChoiceRow(
+            options = VideoStorageTarget.entries.toList(),
+            selected = config.recordStorageTarget,
+            label = { it.name },
+            enabled = { it in session.videoStorage.supportedTargets },
+            onSelect = { onConfigChange(config.copy(recordStorageTarget = it)) },
+        )
+        FeatureActionButton(
+            text = "Manual saveVideo()",
+            onClick = {
+                record.lastVideo?.let {
+                    scope.launch {
+                        session.recordController.saveVideo(it, config.recordStorageTarget)
+                    }
+                }
+            },
+            enabled = record.lastVideo != null && !videoSave.isSaving,
+        )
+    }
+
     val save = states.photoSaveState
     FeatureSection("Capture storage policy & manual save") {
         FeatureRow("Saving", save.isSaving.toString())
@@ -1167,6 +1224,99 @@ private fun StorageFeaturePage(
         stored.take(8).forEach { photo ->
             FeatureRow(photo.fileName, "${photo.target.name}, ${photo.sizeBytes} B")
             FeatureRow("URI", photo.uri ?: "N/A")
+        }
+    }
+
+    val videoStorage = session.videoStorage
+    var videoTarget by remember { mutableStateOf(VideoStorageTarget.AppInternal) }
+    var videoMessage by remember { mutableStateOf("No storage operation yet") }
+    var storedVideos by remember { mutableStateOf<List<StoredVideo>>(emptyList()) }
+
+    FeatureSection("VideoStorage CRUD") {
+        FeatureRow("Supported targets", videoStorage.supportedTargets.joinToString { it.name })
+        FeatureChoiceRow(
+            options = VideoStorageTarget.entries.toList(),
+            selected = videoTarget,
+            label = { it.name },
+            enabled = { it in videoStorage.supportedTargets },
+            onSelect = { videoTarget = it },
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FeatureActionButton("List") {
+                scope.launch {
+                    videoMessage = when (val result = videoStorage.list(videoTarget)) {
+                        is VideoListResult.Success -> {
+                            storedVideos = result.videos
+                            "List: ${result.videos.size} video(s)"
+                        }
+                        is VideoListResult.Failure -> "List failed: ${result.message}"
+                    }
+                }
+            }
+            FeatureActionButton("Save") {
+                val video = states.recordState.lastVideo
+                if (video == null) {
+                    videoMessage = "Record a video first"
+                } else {
+                    scope.launch {
+                        videoMessage = when (
+                            val result = videoStorage.save(
+                                VideoSaveRequest(
+                                    bytes = video.bytes,
+                                    mimeType = video.mimeType,
+                                    target = videoTarget,
+                                )
+                            )
+                        ) {
+                            is VideoSaveResult.Success -> {
+                                storedVideos = storedVideos + result.video
+                                "Saved: ${result.video.fileName} (${result.video.sizeBytes} B)"
+                            }
+                            is VideoSaveResult.Failure -> "Save failed: ${result.message}"
+                        }
+                    }
+                }
+            }
+            FeatureActionButton("Read") {
+                val first = storedVideos.firstOrNull()
+                if (first == null) {
+                    videoMessage = "List or save a video first"
+                } else {
+                    scope.launch {
+                        videoMessage = when (val result = videoStorage.read(first)) {
+                            is VideoReadResult.Success ->
+                                "Read: ${result.content.fileName}, ${result.content.bytes.size} B"
+                            is VideoReadResult.Failure -> "Read failed: ${result.message}"
+                        }
+                    }
+                }
+            }
+            FeatureActionButton("Delete") {
+                val first = storedVideos.firstOrNull()
+                if (first == null) {
+                    videoMessage = "List or save a video first"
+                } else {
+                    scope.launch {
+                        videoMessage = when (val result = videoStorage.delete(first)) {
+                            VideoDeleteResult.Success -> {
+                                storedVideos = storedVideos - first
+                                "Deleted: ${first.fileName}"
+                            }
+                            is VideoDeleteResult.Failure -> "Delete failed: ${result.message}"
+                        }
+                    }
+                }
+            }
+        }
+        FeatureRow("Result", videoMessage)
+        FeatureRow("Entries", storedVideos.size.toString())
+        storedVideos.take(8).forEach { video ->
+            FeatureRow(video.fileName, "${video.target.name}, ${video.sizeBytes} B")
+            FeatureRow("URI", video.uri ?: "N/A")
         }
     }
 }

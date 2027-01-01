@@ -10,6 +10,10 @@ actual fun rememberSettingsStorage(): SettingsStorage {
 }
 
 private class LocalStorageSettingsStorage : SettingsStorage {
+    override fun remove(key: String) {
+        window.localStorage.removeItem(key)
+    }
+
     override fun getString(key: String): String? {
         return try {
             window.localStorage.getItem(key)
@@ -20,9 +24,5 @@ private class LocalStorageSettingsStorage : SettingsStorage {
 
     override fun putString(key: String, value: String) {
         window.localStorage.setItem(key, value)
-    }
-
-    override fun remove(key: String) {
-        window.localStorage.removeItem(key)
     }
 }
