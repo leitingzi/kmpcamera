@@ -70,12 +70,89 @@ sealed interface PhotoSaveResult {
     data class Failure(val message: String, val cause: Throwable? = null) : PhotoSaveResult
 }
 
-/** Saves photo bytes to platform storage. */
+/** Metadata and bytes of a photo read back from storage. */
+data class PhotoContent(
+    val bytes: ByteArray,
+    /** MIME type of [bytes], taken from stored metadata or derived from the file extension. */
+    val mimeType: String,
+    val fileName: String,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other == null || this::class != other::class) return false
+
+        other as PhotoContent
+
+        if (!bytes.contentEquals(other.bytes)) return false
+        if (mimeType != other.mimeType) return false
+        if (fileName != other.fileName) return false
+
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = bytes.contentHashCode()
+        result = 31 * result + mimeType.hashCode()
+        result = 31 * result + fileName.hashCode()
+        return result
+    }
+}
+
+/** Outcome of a [PhotoStorage.read] call. */
+sealed interface PhotoReadResult {
+    data class Success(val content: PhotoContent) : PhotoReadResult
+
+    data class Failure(val message: String, val cause: Throwable? = null) : PhotoReadResult
+}
+
+/** Outcome of a [PhotoStorage.delete] call. */
+sealed interface PhotoDeleteResult {
+    data object Success : PhotoDeleteResult
+
+    data class Failure(val message: String, val cause: Throwable? = null) : PhotoDeleteResult
+}
+
+/** Outcome of a [PhotoStorage.list] call. */
+sealed interface PhotoListResult {
+    data class Success(val photos: List<StoredPhoto>) : PhotoListResult
+
+    data class Failure(val message: String, val cause: Throwable? = null) : PhotoListResult
+}
+
+/** Saves, reads, deletes and lists photo bytes using platform storage. */
 interface PhotoStorage {
     /** Targets that this platform implementation can actually store to. */
     val supportedTargets: Set<PhotoStorageTarget>
 
     suspend fun save(request: PhotoSaveRequest): PhotoSaveResult
+
+    /**
+     * Reads back the bytes of a photo previously returned by [save] or [list].
+     *
+     * Whether a target supports reading depends on the platform:
+     * Android, iOS and JVM support [PhotoStorageTarget.AppInternal] and [PhotoStorageTarget.Gallery];
+     * Web supports [PhotoStorageTarget.AppInternal] only.
+     */
+    suspend fun read(photo: StoredPhoto): PhotoReadResult
+
+    /**
+     * Deletes a photo previously returned by [save] or [list].
+     *
+     * Whether a target supports deleting depends on the platform:
+     * Android, iOS and JVM support [PhotoStorageTarget.AppInternal] and [PhotoStorageTarget.Gallery];
+     * Web supports [PhotoStorageTarget.AppInternal] only.
+     */
+    suspend fun delete(photo: StoredPhoto): PhotoDeleteResult
+
+    /**
+     * Lists photos stored in [target].
+     *
+     * Whether a target supports listing depends on the platform:
+     * Android, iOS and JVM support [PhotoStorageTarget.AppInternal] and [PhotoStorageTarget.Gallery];
+     * Web supports [PhotoStorageTarget.AppInternal] only. On iOS, gallery entries have
+     * [StoredPhoto.sizeBytes] set from asset resource metadata when available.
+     */
+    suspend fun list(target: PhotoStorageTarget = PhotoStorageTarget.AppInternal): PhotoListResult
 }
 
 /** Creates a [PhotoStorage] backed by the platform's photo storage capabilities. */
@@ -123,3 +200,23 @@ internal fun uniqueFileName(fileName: String, exists: (String) -> Boolean): Stri
         index += 1
     }
 }
+
+private val imageFileExtensions = setOf("jpg", "jpeg", "png", "webp", "heic", "heif", "gif", "bmp")
+
+internal fun isImageFileName(fileName: String): Boolean {
+    val dot = fileName.lastIndexOf('.')
+    if (dot <= 0 || dot == fileName.lastIndex) return false
+    return fileName.substring(dot + 1).lowercase() in imageFileExtensions
+}
+
+internal fun mimeTypeForFileName(fileName: String): String =
+    when (fileName.substringAfterLast('.', "").lowercase()) {
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "webp" -> "image/webp"
+        "heic" -> "image/heic"
+        "heif" -> "image/heif"
+        "gif" -> "image/gif"
+        "bmp" -> "image/bmp"
+        else -> "application/octet-stream"
+    }

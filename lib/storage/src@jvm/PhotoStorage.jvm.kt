@@ -33,6 +33,49 @@ private class JvmPhotoStorage : PhotoStorage {
         }
     }
 
+    override suspend fun read(photo: StoredPhoto): PhotoReadResult = withContext(Dispatchers.IO) {
+        try {
+            val file = resolvePhotoFile(photo)
+            if (!file.exists() || !file.isFile) {
+                return@withContext PhotoReadResult.Failure("Photo not found: ${photo.fileName}")
+            }
+            PhotoReadResult.Success(
+                PhotoContent(
+                    bytes = file.readBytes(),
+                    mimeType = mimeTypeForFileName(file.name),
+                    fileName = file.name,
+                )
+            )
+        } catch (throwable: Throwable) {
+            PhotoReadResult.Failure("Failed to read photo: ${throwable.message}", throwable)
+        }
+    }
+
+    override suspend fun delete(photo: StoredPhoto): PhotoDeleteResult = withContext(Dispatchers.IO) {
+        try {
+            val file = resolvePhotoFile(photo)
+            when {
+                !file.exists() -> PhotoDeleteResult.Failure("Photo not found: ${photo.fileName}")
+                !file.delete() -> PhotoDeleteResult.Failure("Failed to delete photo: ${photo.fileName}")
+                else -> PhotoDeleteResult.Success
+            }
+        } catch (throwable: Throwable) {
+            PhotoDeleteResult.Failure("Failed to delete photo: ${throwable.message}", throwable)
+        }
+    }
+
+    override suspend fun list(target: PhotoStorageTarget): PhotoListResult = withContext(Dispatchers.IO) {
+        try {
+            val directory = directoryFor(target)
+                ?: return@withContext PhotoListResult.Failure(
+                    "Unsupported photo storage target on JVM: $target"
+                )
+            PhotoListResult.Success(listDirectoryPhotos(directory, target))
+        } catch (throwable: Throwable) {
+            PhotoListResult.Failure("Failed to list photos: ${throwable.message}", throwable)
+        }
+    }
+
     private fun saveToDirectory(directory: File, request: PhotoSaveRequest): StoredPhoto {
         if (!directory.exists() && !directory.mkdirs()) {
             throw IllegalStateException("Failed to create photos directory: ${directory.absolutePath}")
@@ -47,6 +90,42 @@ private class JvmPhotoStorage : PhotoStorage {
             uri = file.absolutePath,
             sizeBytes = request.bytes.size,
         )
+    }
+
+    private fun directoryFor(target: PhotoStorageTarget): File? = when (target) {
+        PhotoStorageTarget.AppInternal -> appPrivatePhotosDir()
+        PhotoStorageTarget.Gallery -> systemPicturesDir()
+        else -> null
+    }
+
+    private fun resolvePhotoFile(photo: StoredPhoto): File {
+        val directory = directoryFor(photo.target)
+            ?: throw UnsupportedOperationException("Unsupported photo storage target on JVM: ${photo.target}")
+        val directoryCanonical = directory.canonicalFile
+        val candidate = photo.uri?.takeIf { it.isNotBlank() }?.let(::File) ?: File(directoryCanonical, photo.fileName)
+        val candidateCanonical = candidate.canonicalFile
+        return if (candidateCanonical.parentFile == directoryCanonical) {
+            candidateCanonical
+        } else {
+            File(directoryCanonical, candidate.name)
+        }
+    }
+
+    private fun listDirectoryPhotos(directory: File, target: PhotoStorageTarget): List<StoredPhoto> {
+        if (!directory.exists() || !directory.isDirectory) return emptyList()
+        return directory.listFiles()
+            ?.filter { it.isFile && isImageFileName(it.name) }
+            ?.sortedByDescending { it.lastModified() }
+            ?.map { file ->
+                StoredPhoto(
+                    id = generatePhotoId(),
+                    fileName = file.name,
+                    target = target,
+                    uri = file.absolutePath,
+                    sizeBytes = file.length().toInt(),
+                )
+            }
+            .orEmpty()
     }
 }
 

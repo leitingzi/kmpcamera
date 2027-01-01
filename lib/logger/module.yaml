@@ -4,3 +4,6 @@ product:
 
 apply:
   - //mirrors.module-template.yaml
+
+dependencies:
+  - $libs.kotlinx.coroutines.core

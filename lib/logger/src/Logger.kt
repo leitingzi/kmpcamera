@@ -1,7 +1,16 @@
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
 abstract class Logger {
     var level = LogLevel.DEBUG
 
     open var defaultTag = "Logger"
+
+    private val _logs = MutableStateFlow<List<String>>(emptyList())
+
+    open val logs: StateFlow<List<String>> = _logs.asStateFlow()
 
     fun debug(message: String, throwable: Throwable? = null) {
         emit(LogLevel.DEBUG, defaultTag, message, throwable)
@@ -23,11 +32,22 @@ abstract class Logger {
         emit(level, defaultTag, message, throwable)
     }
 
+    fun clearLogs() {
+        _logs.update { emptyList() }
+    }
+
     protected open fun emit(level: LogLevel, tag: String, message: String, throwable: Throwable?) {
         if (level.priority < this.level.priority) {
             return
         }
 
+        record(level, tag, message, throwable)
         platformLog(level, tag, message, throwable)
+    }
+
+    protected open fun record(level: LogLevel, tag: String, message: String, throwable: Throwable?) {
+        val details = throwable?.let { "\n${it.stackTraceToString()}" }.orEmpty()
+        val entry = "[${level.name}] $tag: $message$details"
+        _logs.update { it + entry }
     }
 }
