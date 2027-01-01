@@ -6,6 +6,5 @@ internal actual fun platformLog(
     message: String,
     throwable: Throwable?
 ) {
-    val details = throwable?.let { "\n${it.stackTraceToString()}" }.orEmpty()
-    NSLog("%@", "[${level.name}] $tag: $message$details")
+    NSLog("%@", formatEntry(level, tag, message, throwable))
 }

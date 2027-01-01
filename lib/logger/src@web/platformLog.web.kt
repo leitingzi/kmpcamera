@@ -4,8 +4,7 @@ internal actual fun platformLog(
     message: String,
     throwable: Throwable?
 ) {
-    val details = throwable?.let { "\n${it.stackTraceToString()}" }.orEmpty()
-    val entry = "[${level.name}] $tag: $message$details"
+    val entry = formatEntry(level, tag, message, throwable)
     when (level) {
         LogLevel.DEBUG -> consoleDebug(entry)
         LogLevel.INFO -> consoleInfo(entry)
