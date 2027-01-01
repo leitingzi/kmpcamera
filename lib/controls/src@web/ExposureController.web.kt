@@ -12,20 +12,27 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import org.w3c.dom.mediacapture.MediaStreamTrack
 import track.TrackControl
 import track.TrackControlBinding
+import track.applyTrackConstraints
+import track.capabilityHasMode
+import track.capabilityRange
+import track.clearKeysJson
+import track.constraintValues
+import track.numericSetting
+import track.stringSetting
 import type.ExposureState
-import kotlin.coroutines.resume
+import type.WhiteBalanceMode
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Browser exposure compensation is driven by the MediaStream Image Capture
- * `exposureCompensation` track constraint (`MediaStreamTrack.getCapabilities()` /
- * `applyConstraints()`), expressed in EV. Support depends on the browser and camera; when
- * `exposureCompensation` is not exposed the state stays [type.ExposureState.Unavailable].
+ * Browser exposure is driven by MediaStream Image Capture track constraints
+ * (`MediaStreamTrack.getCapabilities()` / `applyConstraints()`): `exposureCompensation` (EV),
+ * `exposureTime` (100 µs units), `iso` and `colorTemperature` (Kelvin), gated by `exposureMode`
+ * and `whiteBalanceMode`. Support depends on the browser and camera; capabilities that are not
+ * exposed keep their state fields unavailable.
  */
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
 actual class ExposureController internal constructor(private val intent: ExposureIntentHolder) {
@@ -36,11 +43,17 @@ actual class ExposureController internal constructor(private val intent: Exposur
 
     private var track: MediaStreamTrack? = null
     private var binding: TrackControlBinding? = null
-    private var step: Float = 0f
+    private var compensationStep: Float = 0f
+    private var exposureTimeStep: Float = 0f
+    private var isoStep: Float = 0f
+    private var temperatureStep: Float = 0f
+    private var manualExposureMode: Boolean = false
+    private var manualWhiteBalanceMode: Boolean = false
     private var applyJob: Job? = null
 
-    /** Latest requested compensation waiting to be applied; only one `applyConstraints` runs at a time. */
-    private var pendingCompensation: Float? = null
+    /** Latest requested constraints waiting to be applied; only one `applyConstraints` runs at a time. */
+    private val pendingOptions = mutableMapOf<String, String>()
+    private val pendingClearKeys = mutableSetOf<String>()
 
     /** Binds to the video track currently used by the preview session. */
     fun attach(track: MediaStreamTrack?) {
@@ -53,34 +66,84 @@ actual class ExposureController internal constructor(private val intent: Exposur
             return
         }
 
-        val min = exposureCapability(track, "min")
-        val max = exposureCapability(track, "max")
-        val rangeStep = exposureCapability(track, "step")
-        if (min.isNaN() || max.isNaN() || max <= min) {
-            CameraLogger.warn("Exposure unavailable: camera does not support exposure compensation")
+        val minEv = capabilityRange(track, "exposureCompensation", "min")
+        val maxEv = capabilityRange(track, "exposureCompensation", "max")
+        compensationStep = stepOf(track, "exposureCompensation")
+        // W3C Image Capture defines exposureTime in 100 µs units, i.e. 10 units per millisecond.
+        val minTimeUnits = capabilityRange(track, "exposureTime", "min")
+        val maxTimeUnits = capabilityRange(track, "exposureTime", "max")
+        val minTime = minTimeUnits / 10.0
+        val maxTime = maxTimeUnits / 10.0
+        exposureTimeStep = stepOf(track, "exposureTime")
+        val minIso = capabilityRange(track, "iso", "min")
+        val maxIso = capabilityRange(track, "iso", "max")
+        isoStep = stepOf(track, "iso")
+        val minTemperature = capabilityRange(track, "colorTemperature", "min")
+        val maxTemperature = capabilityRange(track, "colorTemperature", "max")
+        temperatureStep = stepOf(track, "colorTemperature")
+        manualExposureMode = capabilityHasMode(track, "exposureMode", "manual") &&
+            capabilityHasMode(track, "exposureMode", "continuous")
+        manualWhiteBalanceMode = capabilityHasMode(track, "whiteBalanceMode", "manual") &&
+            capabilityHasMode(track, "whiteBalanceMode", "continuous")
+
+        val hasCompensation = !minEv.isNaN() && !maxEv.isNaN() && maxEv > minEv
+        val hasExposureTime = manualExposureMode &&
+            !minTime.isNaN() && !maxTime.isNaN() && maxTime > minTime
+        val hasIso = manualExposureMode && !minIso.isNaN() && !maxIso.isNaN() && maxIso > minIso
+        val hasWhiteBalance = manualWhiteBalanceMode &&
+            !minTemperature.isNaN() && !maxTemperature.isNaN() && maxTemperature > minTemperature
+
+        if (!hasCompensation && !hasExposureTime && !hasIso && !hasWhiteBalance) {
+            CameraLogger.warn("Exposure unavailable: camera exposes no exposure constraints")
             return
         }
 
         this.track = track
-        step = if (rangeStep.isNaN() || rangeStep <= 0.0) 0f else rangeStep.toFloat()
-        val current = exposureSetting(track).let { if (it.isNaN()) 0.0 else it.coerceIn(min, max) }
         state.value = ExposureState(
-            exposureCompensation = current.toFloat(),
-            minExposureCompensation = min.toFloat(),
-            maxExposureCompensation = max.toFloat(),
+            exposureCompensation = if (hasCompensation) {
+                bounded(numericSetting(track, "exposureCompensation"), minEv, maxEv) ?: 0f
+            } else {
+                0f
+            },
+            minExposureCompensation = if (hasCompensation) minEv.toFloat() else 0f,
+            maxExposureCompensation = if (hasCompensation) maxEv.toFloat() else 0f,
+            isManualExposure = stringSetting(track, "exposureMode") == "manual",
+            minExposureTimeMs = if (hasExposureTime) minTime.toFloat() else 0f,
+            maxExposureTimeMs = if (hasExposureTime) maxTime.toFloat() else 0f,
+            exposureTimeMs = if (hasExposureTime) {
+                (bounded(numericSetting(track, "exposureTime"), minTimeUnits, maxTimeUnits)
+                    ?: minTimeUnits.toFloat()) / 10f
+            } else {
+                0f
+            },
+            minIso = if (hasIso) minIso.toInt() else 0,
+            maxIso = if (hasIso) maxIso.toInt() else 0,
+            iso = if (hasIso) bounded(numericSetting(track, "iso"), minIso, maxIso)?.toInt() ?: 0 else 0,
+            whiteBalanceMode = if (stringSetting(track, "whiteBalanceMode") == "manual") {
+                WhiteBalanceMode.Manual
+            } else {
+                WhiteBalanceMode.Auto
+            },
+            minColorTemperature = if (hasWhiteBalance) minTemperature.toInt() else 0,
+            maxColorTemperature = if (hasWhiteBalance) maxTemperature.toInt() else 0,
+            colorTemperature = if (hasWhiteBalance) {
+                bounded(numericSetting(track, "colorTemperature"), minTemperature, maxTemperature)
+                    ?.toInt() ?: 0
+            } else {
+                0
+            },
         )
         binding = TrackControl.acquire(track) { onTrackEnded(track) }
         CameraLogger.info("Exposure controller attached")
 
-        // The camera resets its exposure when it restarts; replay the user's choice.
-        intent.exposureCompensation?.let { ev ->
-            setExposureCompensation(ev)
-        }
+        // The camera resets its constraints when it restarts; replay the user's choices.
+        intent.exposureCompensation?.let { ev -> setExposureCompensation(ev) }
+        intent.exposureTimeMs?.let { ms -> setExposureTime(ms) }
+        intent.iso?.let { iso -> setIso(iso) }
+        intent.colorTemperature?.let { kelvin -> setColorTemperature(kelvin) }
     }
 
     actual fun setExposureCompensation(ev: Float) {
-        val track = track
-        val binding = binding
         val current = state.value
         if (track == null || binding == null || !current.isAvailable) {
             CameraLogger.warn("Cannot set exposure compensation: camera does not support exposure compensation")
@@ -92,22 +155,12 @@ actual class ExposureController internal constructor(private val intent: Exposur
         } else {
             ev.coerceIn(current.minExposureCompensation, current.maxExposureCompensation)
         }
-        val quantized = quantizeExposure(
-            clamped,
-            current.minExposureCompensation,
-            current.maxExposureCompensation,
-            step,
-        )
-        if (quantized == pendingCompensation) return
-        if (pendingCompensation == null && abs(quantized - current.exposureCompensation) < EXPOSURE_EPSILON) return
+        val quantized = quantize(clamped, current.minExposureCompensation, compensationStep)
+        if (noChange("exposureCompensation", quantized, current.exposureCompensation)) return
 
         CameraLogger.info("Setting exposure compensation: $quantized")
-        pendingCompensation = quantized
         intent.exposureCompensation = quantized
-
-        // Coalesce rapid slider updates: do not start a second applyConstraints while one is running.
-        if (applyJob?.isActive == true) return
-        applyJob = scope.launch { applyPending(track, binding) }
+        enqueue(mapOf("exposureCompensation" to quantized.toString()))
     }
 
     actual fun setLinearExposure(linearExposure: Float) {
@@ -123,60 +176,210 @@ actual class ExposureController internal constructor(private val intent: Exposur
         setExposureCompensation(ev)
     }
 
+    actual fun setExposureTime(timeMs: Float) {
+        val current = state.value
+        if (track == null || binding == null || !current.manualExposureSupported || !manualExposureMode) {
+            CameraLogger.warn("Cannot set exposure time: camera does not support manual exposure")
+            return
+        }
+
+        val clamped = if (timeMs.isNaN()) {
+            current.minExposureTimeMs
+        } else {
+            timeMs.coerceIn(current.minExposureTimeMs, current.maxExposureTimeMs)
+        }
+        val units = quantize(clamped * 10f, current.minExposureTimeMs * 10f, exposureTimeStep)
+        CameraLogger.info("Setting exposure time: $clamped ms")
+        intent.exposureTimeMs = clamped
+        val values = mutableMapOf(
+            "exposureMode" to "\"manual\"",
+            "exposureTime" to units.toString(),
+        )
+        // Chromium can turn the image black when AE is switched off without an explicit ISO.
+        if (current.isoSupported) values["iso"] = current.iso.toString()
+        enqueue(values)
+    }
+
+    actual fun setIso(iso: Int) {
+        val current = state.value
+        if (track == null || binding == null || !current.isoSupported || !manualExposureMode) {
+            CameraLogger.warn("Cannot set ISO: camera does not support manual ISO")
+            return
+        }
+
+        val clamped = quantize(
+            iso.toFloat(),
+            current.minIso.toFloat(),
+            isoStep,
+        ).toInt().coerceIn(current.minIso, current.maxIso)
+        CameraLogger.info("Setting ISO: $clamped")
+        intent.iso = clamped
+        val values = mutableMapOf(
+            "exposureMode" to "\"manual\"",
+            "iso" to clamped.toString(),
+        )
+        if (current.manualExposureSupported) {
+            values["exposureTime"] = (current.exposureTimeMs * 10f).toString()
+        }
+        enqueue(values)
+    }
+
+    actual fun setAutoExposure() {
+        val current = state.value
+        if (track == null || binding == null ||
+            (!current.manualExposureSupported && !current.isoSupported) || !manualExposureMode
+        ) {
+            CameraLogger.warn("Cannot restore auto exposure: camera does not support manual exposure")
+            return
+        }
+
+        CameraLogger.info("Restoring auto exposure")
+        intent.exposureTimeMs = null
+        intent.iso = null
+        enqueue(mapOf("exposureMode" to "\"continuous\""), listOf("exposureTime", "iso"))
+    }
+
+    actual fun setColorTemperature(kelvin: Int) {
+        val current = state.value
+        if (track == null || binding == null || !current.whiteBalanceSupported || !manualWhiteBalanceMode) {
+            CameraLogger.warn("Cannot set color temperature: camera does not support manual white balance")
+            return
+        }
+
+        val clamped = quantize(
+            kelvin.toFloat(),
+            current.minColorTemperature.toFloat(),
+            temperatureStep,
+        ).toInt().coerceIn(current.minColorTemperature, current.maxColorTemperature)
+        CameraLogger.info("Setting white balance temperature: $clamped K")
+        intent.colorTemperature = clamped
+        enqueue(
+            mapOf(
+                "whiteBalanceMode" to "\"manual\"",
+                "colorTemperature" to clamped.toString(),
+            )
+        )
+    }
+
+    actual fun setAutoWhiteBalance() {
+        val current = state.value
+        if (track == null || binding == null || !current.whiteBalanceSupported || !manualWhiteBalanceMode) {
+            CameraLogger.warn("Cannot restore auto white balance: camera does not support manual white balance")
+            return
+        }
+
+        CameraLogger.info("Restoring auto white balance")
+        intent.colorTemperature = null
+        enqueue(mapOf("whiteBalanceMode" to "\"continuous\""), listOf("colorTemperature"))
+    }
+
     actual fun release() {
         detach()
         scope.cancel()
         state.value = ExposureState.Unavailable
     }
 
-    private suspend fun applyPending(boundTrack: MediaStreamTrack, binding: TrackControlBinding) {
-        while (true) {
-            val target = pendingCompensation ?: return
+    /** Queues constraints and starts at most one `applyConstraints` chain at a time. */
+    private fun enqueue(values: Map<String, String>, clears: List<String> = emptyList()) {
+        val track = track ?: return
+        val binding = binding ?: return
+        pendingOptions.putAll(values)
+        pendingClearKeys.addAll(clears)
+        pendingOptions.keys.removeAll(pendingClearKeys)
+        if (applyJob?.isActive == true) return
+        applyJob = scope.launch { drainPending(track, binding) }
+    }
 
-            val applied = binding.withConstraintLock { applyExposure(boundTrack, target.toDouble()) }
+    private suspend fun drainPending(boundTrack: MediaStreamTrack, binding: TrackControlBinding) {
+        while (pendingOptions.isNotEmpty() || pendingClearKeys.isNotEmpty()) {
+            val batch = pendingOptions.toMap()
+            pendingOptions.clear()
+            val clears = pendingClearKeys.toList()
+            pendingClearKeys.clear()
+
+            val applied = binding.withConstraintLock {
+                applyTrackConstraints(boundTrack, constraintValues(batch), clearKeysJson(clears))
+            }
             if (this.track !== boundTrack) return
-
-            val isLatest = pendingCompensation == target
-            if (isLatest) pendingCompensation = null
             if (!applied) {
-                pendingCompensation = null
-                CameraLogger.error("Failed to set exposure compensation: $target")
+                CameraLogger.error("Failed to apply exposure constraints: $batch")
                 return
             }
-            // A newer request arrived while this one was in flight; apply it next.
-            if (!isLatest) continue
-
-            val actual = exposureSetting(boundTrack)
-            val latest = state.value
-            if (!latest.isAvailable) return
-            val reported = (if (actual.isNaN()) target else actual.toFloat())
-                .coerceIn(latest.minExposureCompensation, latest.maxExposureCompensation)
-            intent.exposureCompensation = reported
-            state.value = latest.copy(exposureCompensation = reported)
-            return
         }
+        refreshState(boundTrack)
+    }
+
+    private fun refreshState(boundTrack: MediaStreamTrack) {
+        val latest = state.value
+        val compensation = bounded(
+            numericSetting(boundTrack, "exposureCompensation"),
+            latest.minExposureCompensation.toDouble(),
+            latest.maxExposureCompensation.toDouble(),
+        )
+        val time = bounded(
+            numericSetting(boundTrack, "exposureTime"),
+            latest.minExposureTimeMs.toDouble() * 10.0,
+            latest.maxExposureTimeMs.toDouble() * 10.0,
+        )
+        val iso = bounded(
+            numericSetting(boundTrack, "iso"),
+            latest.minIso.toDouble(),
+            latest.maxIso.toDouble(),
+        )
+        val temperature = bounded(
+            numericSetting(boundTrack, "colorTemperature"),
+            latest.minColorTemperature.toDouble(),
+            latest.maxColorTemperature.toDouble(),
+        )
+        state.value = latest.copy(
+            exposureCompensation = if (latest.isAvailable) compensation ?: latest.exposureCompensation else 0f,
+            isManualExposure = stringSetting(boundTrack, "exposureMode") == "manual",
+            exposureTimeMs = if (latest.manualExposureSupported) {
+                (time ?: latest.exposureTimeMs * 10f) / 10f
+            } else {
+                0f
+            },
+            iso = if (latest.isoSupported) iso?.toInt() ?: latest.iso else 0,
+            whiteBalanceMode = if (stringSetting(boundTrack, "whiteBalanceMode") == "manual") {
+                WhiteBalanceMode.Manual
+            } else {
+                WhiteBalanceMode.Auto
+            },
+            colorTemperature = if (latest.whiteBalanceSupported) {
+                temperature?.toInt() ?: latest.colorTemperature
+            } else {
+                0
+            },
+        )
+        if (latest.isAvailable && compensation != null) intent.exposureCompensation = compensation
+    }
+
+    private fun noChange(key: String, requested: Float, current: Float): Boolean {
+        if (pendingOptions[key] == requested.toString()) return true
+        return key !in pendingOptions && abs(requested - current) < EXPOSURE_EPSILON
     }
 
     private fun detach() {
         track ?: return
         track = null
-        pendingCompensation = null
+        pendingOptions.clear()
+        pendingClearKeys.clear()
         binding?.release()
         binding = null
         applyJob?.cancel()
         applyJob = null
+        compensationStep = 0f
+        exposureTimeStep = 0f
+        isoStep = 0f
+        temperatureStep = 0f
+        manualExposureMode = false
+        manualWhiteBalanceMode = false
         state.value = ExposureState.Unavailable
     }
 
     private fun onTrackEnded(ended: MediaStreamTrack) {
         if (track !== ended) return
-        track = null
-        pendingCompensation = null
-        binding?.release()
-        binding = null
-        applyJob?.cancel()
-        applyJob = null
-        state.value = ExposureState.Unavailable
+        detach()
         CameraLogger.warn("Exposure unavailable: video track ended")
     }
 }
@@ -203,71 +406,19 @@ internal actual fun rememberPlatformExposureController(
 
 private const val EXPOSURE_EPSILON = 1e-3f
 
-private fun quantizeExposure(value: Float, min: Float, max: Float, step: Float): Float {
-    if (step <= 0f) return value
-    val steps = ((value - min) / step).roundToInt()
-    return (min + steps * step).coerceIn(min, max)
+private fun stepOf(track: MediaStreamTrack, key: String): Float {
+    val step = capabilityRange(track, key, "step")
+    return if (step.isNaN() || step <= 0.0) 0f else step.toFloat()
 }
 
-@JsFun("""(track, key) => {
-    const caps = track && typeof track.getCapabilities === 'function' ? track.getCapabilities() : null;
-    const exposure = caps ? caps.exposureCompensation : null;
-    const value = exposure ? exposure[key] : undefined;
-    return typeof value === 'number' ? value : NaN;
-}""")
-private external fun exposureCapability(track: MediaStreamTrack, key: String): Double
-
-@JsFun("""(track) => {
-    const settings = track && typeof track.getSettings === 'function' ? track.getSettings() : null;
-    const exposure = settings ? settings.exposureCompensation : undefined;
-    return typeof exposure === 'number' ? exposure : NaN;
-}""")
-private external fun exposureSetting(track: MediaStreamTrack): Double
-
-@JsFun("""(track, ev, onResult) => {
-    try {
-        // applyConstraints replaces the whole constraint set, so keep the track's current
-        // resolution/frame rate and other advanced constraints (e.g. zoom, torch) to avoid forcing
-        // the browser to reconfigure and restart the camera just to change exposure.
-        const current = track && typeof track.getConstraints === 'function'
-            ? track.getConstraints()
-            : null;
-        const next = {};
-        if (current && typeof current === 'object') {
-            for (const key of Object.keys(current)) {
-                if (key === 'advanced' || key === 'exposureCompensation') continue;
-                next[key] = current[key];
-            }
-        }
-        const advanced = [];
-        if (current && Array.isArray(current.advanced)) {
-            for (const entry of current.advanced) {
-                if (!entry || typeof entry !== 'object') continue;
-                const copy = {};
-                for (const key of Object.keys(entry)) {
-                    if (key !== 'exposureCompensation') copy[key] = entry[key];
-                }
-                if (Object.keys(copy).length > 0) advanced.push(copy);
-            }
-        }
-        advanced.push({ exposureCompensation: ev });
-        next.advanced = advanced;
-
-        const promise = track.applyConstraints(next);
-        if (promise && typeof promise.then === 'function') {
-            promise.then(() => onResult(true), () => onResult(false));
-        } else {
-            onResult(true);
-        }
-    } catch (error) {
-        onResult(false);
+private fun bounded(value: Double, min: Double, max: Double): Float? =
+    if (value.isNaN() || min.isNaN() || max.isNaN() || max <= min) {
+        null
+    } else {
+        value.toFloat().coerceIn(min.toFloat(), max.toFloat())
     }
-}""")
-private external fun applyExposureConstraint(track: MediaStreamTrack, ev: Double, onResult: (Boolean) -> Unit)
 
-private suspend fun applyExposure(track: MediaStreamTrack, ev: Double): Boolean =
-    suspendCancellableCoroutine { continuation ->
-        applyExposureConstraint(track, ev) { applied ->
-            continuation.resume(applied)
-        }
-    }
+private fun quantize(value: Float, min: Float, step: Float): Float {
+    if (step <= 0f) return value
+    return (min + ((value - min) / step).roundToInt() * step)
+}

@@ -16,6 +16,8 @@ dependencies:
 
 dependencies@android:
   - $libs.androidx.camera.core
+  # Camera2Interop drives manual focus, exposure, ISO and white balance
+  - $libs.androidx.camera.camera2
   # CameraControl.enableTorch returns a Guava ListenableFuture
   - $libs.guava
 

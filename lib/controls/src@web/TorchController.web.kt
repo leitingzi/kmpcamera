@@ -10,25 +10,32 @@ import kotlinx.coroutines.flow.StateFlow
 import org.w3c.dom.mediacapture.MediaStreamTrack
 import track.TrackControl
 import track.TrackControlBinding
+import type.FlashMode
+import type.FlashState
 import type.TorchState
 import kotlin.coroutines.resume
 
 /**
- * Browser torch is driven by the MediaStream Image Capture `torch` track constraint
- * (`MediaStreamTrack.getCapabilities()` / `applyConstraints()`). Support depends on the
- * browser and camera; when `torch` is not controllable the state stays
- * [type.TorchState.Unavailable].
+ * Browser torch is driven by the MediaStream Image Capture `torch` track constraint.
+ *
+ * Photo flash is a `PhotoCapabilities`/`PhotoSettings` member of the `ImageCapture` API, not a
+ * track constraint; the controller configures it through `ImageCapture.setOptions`. It only takes
+ * effect for `takePhoto()` captures, so it stays partial until the capture backend uses that API.
  */
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
 actual class TorchController internal constructor(private val intent: TorchIntentHolder) {
     actual val state: StateFlow<TorchState>
         field = MutableStateFlow(TorchState.Unavailable)
 
+    actual val flashState: StateFlow<FlashState>
+        field = MutableStateFlow(FlashState.Unavailable)
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private var track: MediaStreamTrack? = null
     private var binding: TrackControlBinding? = null
     private var applyJob: Job? = null
+    private var flashJob: Job? = null
 
     /** Binds to the video track currently used by the preview session. */
     fun attach(track: MediaStreamTrack?) {
@@ -42,6 +49,9 @@ actual class TorchController internal constructor(private val intent: TorchInten
         }
 
         if (!hasControllableTorch(track)) {
+            // Photo flash can still be available through ImageCapture without a track torch.
+            this.track = track
+            refreshFlash(track)
             CameraLogger.warn("Torch unavailable: camera does not support torch")
             return
         }
@@ -50,6 +60,7 @@ actual class TorchController internal constructor(private val intent: TorchInten
         state.value = if (torchSetting(track) == 1) TorchState.On else TorchState.Off
         binding = TrackControl.acquire(track) { onTrackEnded(track) }
         CameraLogger.info("Torch controller attached")
+        refreshFlash(track)
 
         // The camera resets its torch when it restarts; replay the user's choice.
         if (intent.enabled && state.value == TorchState.Off) {
@@ -87,10 +98,51 @@ actual class TorchController internal constructor(private val intent: TorchInten
         }
     }
 
+    actual fun setFlashMode(mode: FlashMode) {
+        val track = track
+        val current = flashState.value
+        if (track == null || !current.isAvailable || mode !in current.supportedModes) {
+            CameraLogger.warn("Cannot set flash mode: flash mode is not supported")
+            return
+        }
+
+        CameraLogger.info("Setting flash mode: $mode")
+        flashJob?.cancel()
+        flashJob = scope.launch {
+            val applied = applyFlashMode(track, mode.name.lowercase())
+            ensureActive()
+            if (this@TorchController.track !== track) return@launch
+            if (applied) {
+                intent.flashMode = mode
+                flashState.value = flashState.value.copy(mode = mode)
+            } else {
+                CameraLogger.error("Failed to set flash mode: browser rejected the request")
+            }
+        }
+    }
+
     actual fun release() {
         detach()
         scope.cancel()
         state.value = TorchState.Unavailable
+        flashState.value = FlashState.Unavailable
+    }
+
+    private fun refreshFlash(track: MediaStreamTrack) {
+        flashJob?.cancel()
+        flashJob = scope.launch {
+            val reported = queryFlashModes(track)
+            if (this@TorchController.track !== track) return@launch
+            val supported = reported.split(',')
+                .mapNotNull { value -> FlashMode.entries.firstOrNull { it.name.equals(value, ignoreCase = true) } }
+                .toSet()
+            if (supported.size <= 1) {
+                flashState.value = FlashState.Unavailable
+                return@launch
+            }
+            flashState.value = FlashState(mode = FlashMode.Off, supportedModes = supported)
+            if (intent.flashMode != FlashMode.Off) setFlashMode(intent.flashMode)
+        }
     }
 
     private fun detach() {
@@ -100,17 +152,15 @@ actual class TorchController internal constructor(private val intent: TorchInten
         binding = null
         applyJob?.cancel()
         applyJob = null
+        flashJob?.cancel()
+        flashJob = null
         state.value = TorchState.Unavailable
+        flashState.value = FlashState.Unavailable
     }
 
     private fun onTrackEnded(ended: MediaStreamTrack) {
         if (track !== ended) return
-        track = null
-        binding?.release()
-        binding = null
-        applyJob?.cancel()
-        applyJob = null
-        state.value = TorchState.Unavailable
+        detach()
         CameraLogger.warn("Torch unavailable: video track ended")
     }
 }
@@ -134,6 +184,64 @@ internal actual fun rememberPlatformTorchController(
 
     return controller
 }
+
+private suspend fun queryFlashModes(track: MediaStreamTrack): String =
+    suspendCancellableCoroutine { continuation ->
+        queryFlashModesJs(track) { modes ->
+            continuation.resume(modes)
+        }
+    }
+
+private suspend fun applyFlashMode(track: MediaStreamTrack, mode: String): Boolean =
+    suspendCancellableCoroutine { continuation ->
+        applyFlashModeJs(track, mode) { applied ->
+            continuation.resume(applied)
+        }
+    }
+
+@JsFun("""(track, onResult) => {
+    try {
+        const root = globalThis;
+        if (typeof root.ImageCapture !== 'function') { onResult(''); return; }
+        const registry = root.__kmpCameraImageCaptures || (root.__kmpCameraImageCaptures = new WeakMap());
+        let capture = registry.get(track);
+        if (!capture) { capture = new root.ImageCapture(track); registry.set(track, capture); }
+        const promise = typeof capture.getPhotoCapabilities === 'function'
+            ? capture.getPhotoCapabilities() : null;
+        if (promise && typeof promise.then === 'function') {
+            promise.then(caps => {
+                const modes = caps && Array.isArray(caps.fillLightMode)
+                    ? caps.fillLightMode.join(',') : '';
+                onResult(modes);
+            }, () => onResult(''));
+        } else {
+            onResult('');
+        }
+    } catch (error) {
+        onResult('');
+    }
+}""")
+private external fun queryFlashModesJs(track: MediaStreamTrack, onResult: (String) -> Unit)
+
+@JsFun("""(track, mode, onResult) => {
+    try {
+        const root = globalThis;
+        if (typeof root.ImageCapture !== 'function') { onResult(false); return; }
+        const registry = root.__kmpCameraImageCaptures || (root.__kmpCameraImageCaptures = new WeakMap());
+        let capture = registry.get(track);
+        if (!capture) { capture = new root.ImageCapture(track); registry.set(track, capture); }
+        const promise = typeof capture.setOptions === 'function'
+            ? capture.setOptions({ fillLightMode: mode }) : null;
+        if (promise && typeof promise.then === 'function') {
+            promise.then(() => onResult(true), () => onResult(false));
+        } else {
+            onResult(false);
+        }
+    } catch (error) {
+        onResult(false);
+    }
+}""")
+private external fun applyFlashModeJs(track: MediaStreamTrack, mode: String, onResult: (Boolean) -> Unit)
 
 @JsFun("""(track) => {
     const caps = track && typeof track.getCapabilities === 'function' ? track.getCapabilities() : null;

@@ -68,6 +68,8 @@ internal actual class PlatformCaptureController internal constructor() {
         val settings = AVCapturePhotoSettings.photoSettingsWithFormat(
             mapOf<Any?, Any?>(AVVideoCodecKey to AVVideoCodecTypeJPEG)
         )
+        // AVFoundation configures flash per capture; TorchController records the requested mode in core.
+        settings.flashMode = CameraFlashModeStore.flashMode
 
         lateinit var delegate: PhotoCaptureDelegate
         delegate = PhotoCaptureDelegate { bytes, errorMessage ->

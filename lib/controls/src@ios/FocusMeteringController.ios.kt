@@ -23,6 +23,7 @@ actual class FocusMeteringController internal constructor(
     private var device: AVCaptureDevice? = null
     private var focusSupported: Boolean = false
     private var meteringSupported: Boolean = false
+    private var manualFocusSupported: Boolean = false
 
     /** Binds to the AVCaptureDevice currently used by the preview session. */
     fun attach(device: AVCaptureDevice?) {
@@ -31,6 +32,7 @@ actual class FocusMeteringController internal constructor(
         if (device == null) {
             focusSupported = false
             meteringSupported = false
+            manualFocusSupported = false
             state.value = FocusMeteringState.Unavailable
             CameraLogger.warn("Focus and metering unavailable: no bound camera")
             return
@@ -42,14 +44,20 @@ actual class FocusMeteringController internal constructor(
         meteringSupported = device.isExposurePointOfInterestSupported() &&
             (device.isExposureModeSupported(AVCaptureExposureModeAutoExpose) ||
                 device.isExposureModeSupported(AVCaptureExposureModeContinuousAutoExposure))
+        // lensPosition is 0 (closest) .. 1 (farthest), set via setFocusModeLockedWithLensPosition.
+        manualFocusSupported = device.isLockingFocusWithCustomLensPositionSupported() &&
+            device.isFocusModeSupported(AVCaptureFocusModeLocked)
 
         state.value = FocusMeteringState(
             focusSupported = focusSupported,
             meteringSupported = meteringSupported,
             point = null,
+            manualFocusSupported = manualFocusSupported,
+            isManualFocus = device.focusMode() == AVCaptureFocusModeLocked,
+            linearFocus = device.lensPosition,
         )
 
-        if (state.value.isAvailable) {
+        if (state.value.isAvailable || manualFocusSupported) {
             CameraLogger.info("Focus and metering controller attached")
         } else {
             CameraLogger.warn(
@@ -61,6 +69,9 @@ actual class FocusMeteringController internal constructor(
         // A configuration change rebuilds the session with focus/metering reset; replay the user's choice.
         intent.point?.let { point ->
             focusAndMeterAt(point.x, point.y)
+        }
+        intent.linearFocus?.let { linearFocus ->
+            setLinearManualFocus(linearFocus)
         }
     }
 
@@ -160,10 +171,70 @@ actual class FocusMeteringController internal constructor(
         }
     }
 
+    actual fun setLinearManualFocus(linearFocus: Float) {
+        val device = device
+        val current = state.value
+        if (device == null || !current.manualFocusSupported) {
+            CameraLogger.warn("Cannot set manual focus: device does not support a locked lens position")
+            return
+        }
+
+        val clamped = if (linearFocus.isNaN()) 1f else linearFocus.coerceIn(0f, 1f)
+        if (!device.lockForConfiguration(null)) {
+            CameraLogger.warn("Cannot set manual focus: failed to lock device for configuration")
+            return
+        }
+
+        CameraLogger.info("Setting manual focus: $clamped")
+
+        try {
+            device.setFocusModeLockedWithLensPosition(clamped, null)
+            intent.linearFocus = clamped
+            state.value = current.copy(isManualFocus = true, linearFocus = clamped)
+        } catch (throwable: Throwable) {
+            CameraLogger.error("Failed to set manual focus: ${throwable.message}", throwable)
+        } finally {
+            device.unlockForConfiguration()
+        }
+    }
+
+    actual fun resetManualFocus() {
+        intent.linearFocus = null
+
+        val device = device
+        val current = state.value
+        if (device == null || !current.manualFocusSupported) {
+            CameraLogger.warn("Cannot reset manual focus: device does not support a locked lens position")
+            return
+        }
+
+        if (!device.lockForConfiguration(null)) {
+            CameraLogger.warn("Cannot reset manual focus: failed to lock device for configuration")
+            return
+        }
+
+        CameraLogger.info("Resetting manual focus")
+
+        try {
+            val mode = if (device.isFocusModeSupported(AVCaptureFocusModeContinuousAutoFocus)) {
+                AVCaptureFocusModeContinuousAutoFocus
+            } else {
+                AVCaptureFocusModeAutoFocus
+            }
+            device.setFocusMode(mode)
+            state.value = current.copy(isManualFocus = false, linearFocus = device.lensPosition)
+        } catch (throwable: Throwable) {
+            CameraLogger.error("Failed to reset manual focus: ${throwable.message}", throwable)
+        } finally {
+            device.unlockForConfiguration()
+        }
+    }
+
     actual fun release() {
         device = null
         focusSupported = false
         meteringSupported = false
+        manualFocusSupported = false
         state.value = FocusMeteringState.Unavailable
     }
 

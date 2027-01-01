@@ -1,8 +1,14 @@
 import android.content.Context
 import android.graphics.PointF
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraMetadata
+import android.hardware.camera2.CaptureRequest
 import android.hardware.display.DisplayManager
 import android.view.Display
 import android.view.Surface
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.CameraControlCamera2Interop
+import androidx.camera.camera2.interop.cameraCharacteristics
 import androidx.camera.core.Camera
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.MeteringPointFactory
@@ -33,6 +39,9 @@ actual class FocusMeteringController internal constructor(
     private var aeSupported: Boolean = false
     private var awbSupported: Boolean = false
 
+    /** Diopters at the closest focus; `0f` when manual focus is unavailable. */
+    private var minFocusDiopter: Float = 0f
+
     /** Binds to the CameraX camera currently held by the preview controller. */
     fun attach(camera: Camera?) {
         if (this.camera === camera) {
@@ -52,7 +61,22 @@ actual class FocusMeteringController internal constructor(
         awbSupported = supports(camera, FocusMeteringAction.FLAG_AWB)
         meteringSupported = aeSupported || awbSupported
 
-        if (!focusSupported && !meteringSupported) {
+        // CameraX has no manual focus API; Camera2Interop exposes LENS_FOCUS_DISTANCE (1/metre).
+        val characteristics = runCatching { camera.cameraInfo.cameraCharacteristics }.getOrNull()
+        minFocusDiopter = runCatching {
+            val diopters = characteristics?.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
+            val afModes = characteristics?.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
+            if (diopters != null && diopters > 0f &&
+                afModes?.contains(CameraMetadata.CONTROL_AF_MODE_OFF) == true
+            ) {
+                diopters
+            } else {
+                0f
+            }
+        }.getOrDefault(0f)
+        val manualFocusSupported = minFocusDiopter > 0f
+
+        if (!focusSupported && !meteringSupported && !manualFocusSupported) {
             CameraLogger.warn(
                 "Focus and metering unavailable: camera does not support focus/metering points"
             )
@@ -63,12 +87,17 @@ actual class FocusMeteringController internal constructor(
             focusSupported = focusSupported,
             meteringSupported = meteringSupported,
             point = null,
+            manualFocusSupported = manualFocusSupported,
+            minFocusDistance = if (minFocusDiopter > 0f) 1f / minFocusDiopter else 0f,
         )
         CameraLogger.info("Focus and metering controller attached")
 
         // A configuration change rebinds CameraX with focus/metering reset; replay the user's choice.
         intent.point?.let { point ->
             focusAndMeterAt(point.x, point.y)
+        }
+        intent.linearFocus?.let { linearFocus ->
+            setLinearManualFocus(linearFocus)
         }
     }
 
@@ -82,7 +111,7 @@ actual class FocusMeteringController internal constructor(
 
         val normalizedX = if (x.isNaN()) 0.5f else x.coerceIn(0f, 1f)
         val normalizedY = if (y.isNaN()) 0.5f else y.coerceIn(0f, 1f)
-        val (sensorX, sensorY) = toSensorPoint(camera, normalizedX, normalizedY)
+        val [sensorX, sensorY] = toSensorPoint(camera, normalizedX, normalizedY)
         val point = meteringPointFactory.createPoint(sensorX, sensorY)
 
         var flags = 0
@@ -152,13 +181,72 @@ actual class FocusMeteringController internal constructor(
         }
     }
 
+    actual fun setLinearManualFocus(linearFocus: Float) {
+        val camera = camera
+        val current = state.value
+        if (camera == null || !current.manualFocusSupported) {
+            CameraLogger.warn("Cannot set manual focus: camera does not support a manual lens position")
+            return
+        }
+
+        // LENS_FOCUS_DISTANCE is in diopters: minFocusDiopter = closest, 0 = infinity.
+        val clamped = if (linearFocus.isNaN()) 1f else linearFocus.coerceIn(0f, 1f)
+        val diopters = minFocusDiopter * (1f - clamped)
+        CameraLogger.info("Setting manual focus: $clamped (diopters=$diopters)")
+        intent.linearFocus = clamped
+        state.value = current.copy(isManualFocus = true, linearFocus = clamped)
+
+        applyCamera2Options {
+            setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF)
+            setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, diopters)
+        }
+    }
+
+    actual fun resetManualFocus() {
+        intent.linearFocus = null
+
+        val current = state.value
+        if (camera == null || !current.manualFocusSupported) {
+            CameraLogger.warn("Cannot reset manual focus: camera does not support a manual lens position")
+            return
+        }
+
+        CameraLogger.info("Resetting manual focus")
+        state.value = current.copy(isManualFocus = false, linearFocus = 1f)
+        applyCamera2Options {
+            clearCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE)
+            clearCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE)
+        }
+    }
+
     actual fun release() {
         camera = null
         focusSupported = false
         meteringSupported = false
         aeSupported = false
         awbSupported = false
+        minFocusDiopter = 0f
         state.value = FocusMeteringState.Unavailable
+    }
+
+    /** Applies incremental Camera2 request options; unlike the old interop API this does not drop other keys. */
+    private fun applyCamera2Options(block: CameraControlCamera2Interop.() -> Unit) {
+        val camera = camera ?: return
+        try {
+            val future = camera.cameraControl.applyInteropAsync(
+                Camera2Interop.forCameraControl { interop -> block(interop) }
+            )
+            val listener: Runnable = {
+                try {
+                    future.get()
+                } catch (throwable: Throwable) {
+                    CameraLogger.error("Failed to apply focus request options: ${throwable.message}", throwable)
+                }
+            }
+            future.addListener(listener, ContextCompat.getMainExecutor(context))
+        } catch (throwable: Throwable) {
+            CameraLogger.error("Failed to apply focus request options: ${throwable.message}", throwable)
+        }
     }
 
     private fun supports(camera: Camera, flag: Int): Boolean = runCatching {

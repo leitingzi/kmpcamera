@@ -4,12 +4,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import type.FlashMode
+import type.FlashState
 import type.TorchState
 
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
 actual class TorchController internal constructor(private val intent: TorchIntentHolder) {
     actual val state: StateFlow<TorchState>
         field = MutableStateFlow(TorchState.Unavailable)
+
+    // JavaCV/OpenCV has no photo flash property; only the torch may be available on some backends.
+    actual val flashState: StateFlow<FlashState>
+        field = MutableStateFlow(FlashState.Unavailable)
 
     private var device: JvmCameraDevice? = null
 
@@ -58,9 +64,14 @@ actual class TorchController internal constructor(private val intent: TorchInten
         }
     }
 
+    actual fun setFlashMode(mode: FlashMode) {
+        CameraLogger.warn("Cannot set flash mode: desktop camera has no photo flash")
+    }
+
     actual fun release() {
         device = null
         state.value = TorchState.Unavailable
+        flashState.value = FlashState.Unavailable
     }
 }
 

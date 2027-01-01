@@ -33,11 +33,11 @@ A Kotlin Multiplatform camera library. Provides a unified API for camera functio
 | Zoom | ✅ | ✅ | 🟡 | 🟡 |
 | Exposure | ✅ | ✅ | 🟡 | 🟡 |
 | Focus & Metering | ✅ | ✅ | ❌ | ❌ |
-| Manual Focus | 📝 | 📝 | 📝🟡 | 📝🟡 |
-| Manual Exposure | 📝 | 📝 | 📝🟡 | 📝🟡 |
-| ISO | 📝 | 📝 | 📝🟡 | 📝🟡 |
-| White Balance | 📝 | 📝 | 📝🟡 | 📝🟡 |
-| Flash | 📝 | 📝 | 📝❌ | 📝🟡|
+| Manual Focus | ✅ | ✅ | 🟡 | 🟡 |
+| Manual Exposure | ✅ | ✅ | 🟡 | 🟡 |
+| ISO | ✅ | ✅ | ❌ | 🟡 |
+| White Balance | 🟡 | ✅ | 🟡 | 🟡 |
+| Flash | ✅ | ✅ | ❌ | 🟡 |
 | **Output** | | | | |
 | Capture | ✅ | ✅ | ✅ | ✅ |
 | High-res Capture | 📝 | 📝 | 📝🟡 | 📝🟡 |
@@ -249,7 +249,10 @@ fun CameraAnalysis() {
 - **Focus & metering:** Android uses CameraX `FocusMeteringAction` (`FLAG_AF`/`FLAG_AE`/`FLAG_AWB`); iOS sets `focusPointOfInterest`/`exposurePointOfInterest` with auto focus/exposure modes. The normalized point is relative to the displayed preview (top-left origin); values are clamped to `0f..1f`. Desktop and Web stay `Unavailable` because JavaCV/OpenCV frame grabbers and browser Image Capture tracks do not expose focus/metering point control.
 - **Desktop preview:** Uses JavaCV (`OpenCVFrameGrabber`). `BACK` prefers the first camera, `FRONT` prefers the second and falls back to any available camera. Zoom is applied digitally to preview frames.
 - **Desktop torch:** Works only when the OpenCV backend exposes torch control (e.g. macOS AVFoundation). On Windows/Linux it stays `Unavailable`.
-- **Desktop exposure:** Not supported. OpenCV frame grabbers expose manual exposure in backend-specific units rather than EV compensation, so the controller stays `Unavailable`.
+- **Desktop exposure:** EV compensation is not supported. OpenCV frame grabbers only expose backend-specific exposure units, so `exposureCompensation` stays `Unavailable`; manual exposure time and white balance temperature are available on backends that expose `CAP_PROP_EXPOSURE`/`CAP_PROP_WB_TEMPERATURE`.
+- **Manual focus:** `FocusMeteringController.setLinearManualFocus()` takes `0f` (closest) to `1f` (farthest), with `state.manualFocusSupported` reporting availability; `resetManualFocus()` restores continuous AF. Android uses Camera2Interop `CONTROL_AF_MODE_OFF` + `LENS_FOCUS_DISTANCE` (diopters, range from `LENS_INFO_MINIMUM_FOCUS_DISTANCE`); iOS uses `setFocusModeLockedWithLensPosition` (lens position `0..1`); Web uses `focusMode: manual` + `focusDistance` constraints; JVM uses `CAP_PROP_AUTOFOCUS`/`CAP_PROP_FOCUS`, whose raw range is backend-specific (mapped over a typical `0..255` UVC range). Point-of-interest tap-to-focus remains unavailable on JVM/Web.
+- **Manual exposure / ISO / white balance:** These live in `ExposureController` because iOS locks exposure duration and ISO in one call (`setExposureModeCustomWithDuration`) and white balance is the third 3A control. `setExposureTime(ms)`, `setIso()`, `setColorTemperature(kelvin)`, `setAutoExposure()` and `setAutoWhiteBalance()` are no-ops when `state.manualExposureSupported`, `state.isoSupported` or `state.whiteBalanceSupported` is `false`; normalized variants (`setLinearExposureTime`, `setLinearIso`, `setLinearWhiteBalance`) are provided for slider UIs. Android uses Camera2Interop (`CONTROL_AE_MODE_OFF`, `SENSOR_EXPOSURE_TIME`, `SENSOR_SENSITIVITY`, `COLOR_CORRECTION_GAINS`) and requires `MANUAL_SENSOR` capability; Kelvin is converted to RGB gains via an approximate Planckian locus. Web uses `exposureMode`/`exposureTime` (100 µs units), `iso`, `whiteBalanceMode`/`colorTemperature` constraints (mainly Chrome on Android). JVM has no working ISO control (`CAP_PROP_ISO_SPEED` is reserved in OpenCV), and exposes Kelvin only on backends with `CAP_PROP_WB_TEMPERATURE`.
+- **Flash:** `TorchController.flashState` exposes the supported `FlashMode`s (`Off`/`On`/`Auto`) and `setFlashMode()`/`toggleFlash()` select the photo flash, while `setTorch()` still controls the continuous light. Android sets `ImageCapture.flashMode`; iOS records the mode in `CameraFlashModeStore` (core) which `lib/capture` applies to `AVCapturePhotoSettings`, validated against `AVCapturePhotoOutput.supportedFlashModes`; Web uses `ImageCapture.setOptions({ fillLightMode })` and only affects `takePhoto()` captures, so it is partial with the current canvas-based capture. Desktop has no photo flash control.
 - **Web preview:** Video mode by default. Place UI outside the preview area. Use `CameraPreviewCanvasContent` on wasmJs for overlay UI.
 - **Web zoom:** Uses MediaStream Image Capture zoom track constraints. Support varies by browser and camera. Zoom adjustment preserves the track's other constraints so the camera stream stays alive.
 - **Web torch:** Uses the track’s torch constraint for constant flashlight only (not photo flash). Unavailable if the capability is missing.
