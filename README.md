@@ -45,6 +45,7 @@ A Kotlin Multiplatform camera library. Provides a unified API for camera functio
 | Audio Recording | 📝 | 📝 | 📝 | 📝 |
 | Frame Analysis | 📝 | 📝 | 📝 | 📝 |
 | Raw Frame Access | 📝 | 📝 | 📝 | 📝 |
+| Storage | ✅ | ✅ | ✅ | 🟡 |
 
 > ✅: Supported.  
 > 🟡: Partially supported or hardware / driver / browser dependent.  
@@ -156,6 +157,44 @@ fun CameraPreview() {
           zoomController.setLinearZoom(linearZoom = value)
       },
     )
+}
+```
+
+### 5. Capture
+
+Use `rememberCaptureController()` to take photos. `CaptureStoragePolicy` controls whether captured photos stay in memory only (`CaptureStorageMode.MemoryOnly`) or are also saved to the device (`CaptureStorageMode.Device`).
+
+```kotlin
+@Composable
+fun CameraCapture() {
+    val scope = rememberCameraPreviewScope(startConfig = CameraStartConfig(lens = CameraLens.BACK))
+    val captureController = rememberCaptureController(
+        previewController = scope.controller,
+        storagePolicy = CaptureStoragePolicy(
+            mode = CaptureStorageMode.Device,
+            // AppInternal on all platforms, Gallery on Android/iOS/JVM,
+            // SaveDialog or Download on Web.
+            target = PhotoStorageTarget.AppInternal,
+        ),
+    )
+    val captureState by captureController.state.collectAsStateWithLifecycle()
+    val saveState = rememberPhotoSaveState(captureController)
+
+    CameraPreviewScreen(scope = scope, modifier = Modifier.fillMaxSize())
+
+    Button(
+        onClick = { captureController.capture() },
+        enabled = captureState.isAvailable && !captureState.isCapturing,
+    ) {
+        Text("Capture")
+    }
+
+    captureState.lastPhoto?.let { photo ->
+        Image(bitmap = photo.image, contentDescription = "Captured photo")
+    }
+    saveState.lastStoredPhoto?.let { photo ->
+        Text("Saved: ${photo.uri ?: photo.fileName}")
+    }
 }
 ```
 

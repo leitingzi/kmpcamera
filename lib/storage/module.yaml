@@ -10,6 +10,9 @@ dependencies:
   - $compose.ui
   - $libs.kotlinx.coroutines.core
 
+dependencies@android: 
+  - $libs.androidx.core.ktx
+
 dependencies@js:
   - $libs.kotlinx.browser
 
