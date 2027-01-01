@@ -60,6 +60,7 @@ import rememberCameraPreviewScope
 import rememberCameraSettingsStore
 import rememberCaptureController
 import rememberExposureController
+import rememberFrameAnalysisController
 import rememberTorchController
 import rememberZoomController
 import toggle
@@ -67,6 +68,7 @@ import type.CaptureState
 import type.CaptureStorageMode
 import type.CaptureStoragePolicy
 import type.ExposureState
+import type.FrameAnalyzer
 import type.TorchState
 import type.ZoomState
 import types.CameraLens
@@ -142,6 +144,13 @@ fun CameraPreview() {
         storagePolicy = CaptureStoragePolicy(mode = CaptureStorageMode.Device),
     )
     val captureState by captureController.state.collectAsStateWithLifecycle()
+
+    rememberFrameAnalysisController(
+        previewController = camera.controller,
+        analyzer = FrameAnalyzer { frame ->
+            println("Frame size: ${frame.width}x${frame.height}")
+        },
+    )
 
     CameraPreviewLayout(
         cameraState = cameraState,

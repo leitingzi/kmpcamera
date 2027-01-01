@@ -5,6 +5,7 @@ modules:
   - app/jsApp
   - app/shared
   - app/wasmJsApp
+  - lib/analysis
   - lib/capture
   - lib/controls
   - lib/core

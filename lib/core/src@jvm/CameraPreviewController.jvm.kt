@@ -12,7 +12,9 @@ import kotlin.time.Duration.Companion.milliseconds
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
 actual class CameraPreviewController {
 
-    internal val frames = MutableStateFlow<BufferedImage?>(null)
+    /** Latest preview frame, exposed so analysis modules can process frames. */
+    val frames: StateFlow<BufferedImage?>
+        field = MutableStateFlow<BufferedImage?>(null)
 
     /** Bound camera device, exposed so control modules (e.g. //lib/controls) can drive it. */
     val camera: StateFlow<JvmCameraDevice?>

@@ -37,13 +37,13 @@ A Kotlin Multiplatform camera library. Provides a unified API for camera functio
 | Manual Exposure | 📝 | 📝 | 📝🟡 | 📝🟡 |
 | ISO | 📝 | 📝 | 📝🟡 | 📝🟡 |
 | White Balance | 📝 | 📝 | 📝🟡 | 📝🟡 |
-| Flash | 📝 | 📝 | ❌ | 📝🟡|
+| Flash | 📝 | 📝 | 📝❌ | 📝🟡|
 | **Output** | | | | |
 | Capture | ✅ | ✅ | ✅ | ✅ |
 | High-res Capture | 📝 | 📝 | 📝🟡 | 📝🟡 |
 | Video Recording | 📝 | 📝 | 📝 | 📝 |
 | Audio Recording | 📝 | 📝 | 📝 | 📝 |
-| Frame Analysis | 📝 | 📝 | 📝 | 📝 |
+| Frame Analysis | ✅ | ✅ | ✅ | 🟡 |
 | Raw Frame Access | 📝 | 📝 | 📝 | 📝 |
 | Storage | ✅ | ✅ | ✅ | 🟡 |
 
@@ -67,7 +67,7 @@ kmpcamera-controls = { module = "io.github.leitingzi:kmpcamera-controls", versio
 kmpcamera-capture = { module = "io.github.leitingzi:kmpcamera-capture", version.ref = "kmpcamera" }
 kmpcamera-record = { module = "io.github.leitingzi:kmpcamera-capture", version.ref = "kmpcamera" }
 kmpcamera-storage = { module = "io.github.leitingzi:kmpcamera-capture", version.ref = "kmpcamera" }
-kmpcamera-analysis = { module = "io.github.leitingzi:kmpcamera-capture", version.ref = "kmpcamera" }
+kmpcamera-analysis = { module = "io.github.leitingzi:kmpcamera-analysis", version.ref = "kmpcamera" }
 ```
 
 ```kotlin
@@ -198,6 +198,31 @@ fun CameraCapture() {
 }
 ```
 
+### 6. Frame Analysis
+
+Use `rememberFrameAnalysisController()` to analyze preview frames. Each frame is converted to a grayscale luminance buffer (`CameraFrame`) and delivered to a `FrameAnalyzer`; `FrameAnalysisState` keeps frame count, measured FPS and brightness metadata in sync.
+
+```kotlin
+@Composable
+fun CameraAnalysis() {
+    val scope = rememberCameraPreviewScope(startConfig = CameraStartConfig(lens = CameraLens.BACK))
+    val analysisController = rememberFrameAnalysisController(
+        previewController = scope.controller,
+        analyzer = FrameAnalyzer { frame ->
+            // frame.width x frame.height grayscale luminance bytes (0..255)
+            // frame.averageLuminance is normalized to 0f..1f
+        },
+    )
+    val analysisState = rememberFrameAnalysisState(analysisController)
+
+    CameraPreviewScreen(scope = scope, modifier = Modifier.fillMaxSize())
+
+    analysisState.lastFrame?.let { frame ->
+        Text("FPS: ${analysisState.fps}, brightness: ${frame.averageLuminance}")
+    }
+}
+```
+
 ## Notes
 
 - **Desktop preview:** Uses JavaCV (`OpenCVFrameGrabber`). `BACK` prefers the first camera, `FRONT` prefers the second and falls back to any available camera. Zoom is applied digitally to preview frames.
@@ -207,6 +232,7 @@ fun CameraCapture() {
 - **Web zoom:** Uses MediaStream Image Capture zoom track constraints. Support varies by browser and camera. Zoom adjustment preserves the track's other constraints so the camera stream stays alive.
 - **Web torch:** Uses the track’s torch constraint for constant flashlight only (not photo flash). Unavailable if the capability is missing.
 - **Web exposure:** Uses the track’s `exposureCompensation` constraint (in EV). Support varies by browser and camera (mainly Chromium on Android); it stays `Unavailable` when the capability is missing. Other track constraints (zoom, torch, resolution) are preserved.
+- **Frame analysis:** Android binds an `ImageAnalysis` use case (target 640×480, `KEEP_ONLY_LATEST`); iOS adds an `AVCaptureVideoDataOutput` in 32-bit BGRA; Desktop reuses the preview `BufferedImage` frames; Web samples the preview video onto a downscaled canvas (max 480 px, up to 15 fps). Analyzer callbacks run on a platform analysis thread (main thread on Web).
 
 ## Web Camera Test Steps (Edge Remote Debugging)
 

@@ -29,6 +29,10 @@ actual class CameraPreviewController(
     val imageCapture: StateFlow<ImageCapture?>
         field = MutableStateFlow<ImageCapture?>(null)
 
+    /** Image analysis use case bound with the preview, exposed so analysis modules can process frames. */
+    val imageAnalysis: StateFlow<ImageAnalysis?>
+        field = MutableStateFlow<ImageAnalysis?>(null)
+
     private var cameraProvider: ProcessCameraProvider? = null
     private var sessionConfig: SessionConfig? = null
     private var preview: Preview? = null
@@ -85,7 +89,22 @@ actual class CameraPreviewController(
             .build()
         this.imageCapture.value = imageCapture
 
-        val session = SessionConfig.Builder(preview, imageCapture).apply {
+        val imageAnalysis = ImageAnalysis.Builder()
+            .setResolutionSelector(
+                ResolutionSelector.Builder()
+                    .setResolutionStrategy(
+                        ResolutionStrategy(
+                            Size(640, 480),
+                            ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                        )
+                    )
+                    .build()
+            )
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .build()
+        this.imageAnalysis.value = imageAnalysis
+
+        val session = SessionConfig.Builder(preview, imageCapture, imageAnalysis).apply {
             camera2Interop {
                 setCaptureRequestOption(
                     key = CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
@@ -110,6 +129,7 @@ actual class CameraPreviewController(
         preview = null
         camera.value = null
         imageCapture.value = null
+        imageAnalysis.value = null
         surfaceRequests.value = null
     }
 }

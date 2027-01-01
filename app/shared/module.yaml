@@ -7,6 +7,7 @@ apply:
 
 dependencies:
   - //lib/core
+  - //lib/analysis
   - //lib/capture
   - //lib/storage
   - //lib/controls

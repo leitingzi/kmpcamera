@@ -5,6 +5,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import platform.AVFoundation.*
 import platform.CoreMedia.CMTimeMake
+import platform.CoreVideo.kCVPixelBufferPixelFormatTypeKey
+import platform.CoreVideo.kCVPixelFormatType_32BGRA
 import types.CameraLens
 import types.CameraStartConfig
 import types.PreviewResolution
@@ -23,6 +25,10 @@ actual class CameraPreviewController {
     /** Photo output attached to the session, exposed so capture modules can take photos. */
     val photoOutput: StateFlow<AVCapturePhotoOutput?>
         field = MutableStateFlow<AVCapturePhotoOutput?>(null)
+
+    /** Video data output attached to the session, exposed so analysis modules can process frames. */
+    val videoOutput: StateFlow<AVCaptureVideoDataOutput?>
+        field = MutableStateFlow<AVCaptureVideoDataOutput?>(null)
 
     private var currentSession: AVCaptureSession? = null
 
@@ -55,6 +61,12 @@ actual class CameraPreviewController {
 
         val input = AVCaptureDeviceInput(device, error = null)
         val output = AVCapturePhotoOutput()
+        val videoOutput = AVCaptureVideoDataOutput().apply {
+            alwaysDiscardsLateVideoFrames = true
+            videoSettings = mapOf<Any?, Any?>(
+                kCVPixelBufferPixelFormatTypeKey to kCVPixelFormatType_32BGRA
+            )
+        }
 
         val session = AVCaptureSession().apply {
             beginConfiguration()
@@ -65,6 +77,10 @@ actual class CameraPreviewController {
 
             if (canAddOutput(output)) {
                 addOutput(output)
+            }
+
+            if (canAddOutput(videoOutput)) {
+                addOutput(videoOutput)
             }
 
             // Pick the supported capture preset closest to the requested resolution. AUTO keeps
@@ -82,6 +98,7 @@ actual class CameraPreviewController {
         sessions.value = session
         devices.value = device
         photoOutput.value = output
+        this.videoOutput.value = videoOutput
     }
 
     actual fun stop() {
@@ -90,6 +107,7 @@ actual class CameraPreviewController {
         sessions.value = null
         devices.value = null
         photoOutput.value = null
+        videoOutput.value = null
         session.stopRunning()
         session.inputs.filterIsInstance<AVCaptureInput>().forEach { session.removeInput(it) }
         session.outputs.filterIsInstance<AVCaptureOutput>().forEach { session.removeOutput(it) }
