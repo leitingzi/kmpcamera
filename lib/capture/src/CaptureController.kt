@@ -7,6 +7,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import result.PhotoSaveResult
 import type.CaptureState
 import type.CaptureStorageMode
 import type.CaptureStoragePolicy

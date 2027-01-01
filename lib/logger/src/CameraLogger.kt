@@ -3,6 +3,10 @@ object CameraLogger: Logger() {
 
     override var defaultTag = "Camera"
 
+    init {
+        level = LogLevel.INFO
+    }
+
     fun changeLogger(logger: Logger?) {
         delegate = logger
     }

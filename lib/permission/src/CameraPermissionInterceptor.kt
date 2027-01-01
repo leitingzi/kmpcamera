@@ -14,6 +14,20 @@ expect fun CameraPermissionInterceptor(
     unSupportedContent: @Composable BoxScope.() -> Unit = {},
 )
 
+@Composable
+fun CameraPermissionInterceptor(
+    modifier: Modifier = Modifier,
+    content: @Composable (CameraPermissionState) -> Unit,
+) {
+    CameraPermissionInterceptor(
+        modifier = modifier,
+        checkingContent = { content(CameraPermissionState.Checking) },
+        grantedContent = { content(CameraPermissionState.Granted) },
+        deniedContent = { content(CameraPermissionState.Denied) },
+        unSupportedContent = { content(CameraPermissionState.Unsupported) },
+    )
+}
+
 /** Logs state changes and renders the content matching [state] for every platform. */
 @Composable
 internal fun CameraPermissionContent(

@@ -11,11 +11,11 @@ import ExposureController
 import FocusMeteringController
 import FrameAnalysisController
 import LogLevel
-import PhotoDeleteResult
-import PhotoListResult
-import PhotoReadResult
+import result.PhotoDeleteResult
+import result.PhotoListResult
+import result.PhotoReadResult
 import PhotoSaveRequest
-import PhotoSaveResult
+import result.PhotoSaveResult
 import PhotoStorage
 import PhotoStorageTarget
 import StoredPhoto
@@ -47,7 +47,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Exposure
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
-import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
