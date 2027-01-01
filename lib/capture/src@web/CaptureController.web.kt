@@ -19,7 +19,7 @@ import type.PhotoCaptureCallback
 import kotlin.io.encoding.Base64
 
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
-actual class CaptureController internal constructor() {
+internal actual class PlatformCaptureController internal constructor() {
     actual val state: StateFlow<CaptureState>
         field = MutableStateFlow(CaptureState())
 
@@ -127,8 +127,8 @@ private fun captureFrame(video: HTMLVideoElement): CapturedPhoto {
 @Composable
 internal actual fun rememberPlatformCaptureController(
     previewController: CameraPreviewController,
-): CaptureController {
-    val controller = remember { CaptureController() }
+): PlatformCaptureController {
+    val controller = remember { PlatformCaptureController() }
 
     LaunchedEffect(previewController, controller) {
         previewController.videoTrack.collect { track ->

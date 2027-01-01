@@ -1,0 +1,20 @@
+product:
+  type: kmp/lib
+  platforms: [ android, iosArm64, iosSimulatorArm64, jvm, wasmJs, js ]
+
+apply:
+  - //mirrors.module-template.yaml
+
+dependencies:
+  - $compose.runtime
+  - $compose.ui
+  - $libs.kotlinx.coroutines.core
+
+dependencies@js:
+  - $libs.kotlinx.browser
+
+dependencies@wasmJs:
+  - $libs.kotlinx.browser
+
+settings:
+  compose: enabled

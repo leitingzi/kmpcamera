@@ -22,7 +22,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
-actual class CaptureController internal constructor(
+internal actual class PlatformCaptureController internal constructor(
     private val context: Context,
 ) {
     actual val state: StateFlow<CaptureState>
@@ -174,9 +174,9 @@ private fun ImageProxy.toCapturedPhoto(): CapturedPhoto {
 @Composable
 internal actual fun rememberPlatformCaptureController(
     previewController: CameraPreviewController,
-): CaptureController {
+): PlatformCaptureController {
     val context = LocalContext.current.applicationContext
-    val controller = remember(context) { CaptureController(context) }
+    val controller = remember(context) { PlatformCaptureController(context) }
 
     LaunchedEffect(previewController, controller) {
         previewController.imageCapture.collect { imageCapture ->

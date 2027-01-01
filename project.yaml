@@ -10,3 +10,4 @@ modules:
   - lib/core
   - lib/logger
   - lib/permission
+  - lib/storage

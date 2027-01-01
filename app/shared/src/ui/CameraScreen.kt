@@ -64,6 +64,8 @@ import rememberTorchController
 import rememberZoomController
 import toggle
 import type.CaptureState
+import type.CaptureStorageMode
+import type.CaptureStoragePolicy
 import type.ExposureState
 import type.TorchState
 import type.ZoomState
@@ -135,7 +137,10 @@ fun CameraPreview() {
         }
     }
 
-    val captureController = rememberCaptureController(camera.controller)
+    val captureController = rememberCaptureController(
+        previewController = camera.controller,
+        storagePolicy = CaptureStoragePolicy(mode = CaptureStorageMode.Device),
+    )
     val captureState by captureController.state.collectAsStateWithLifecycle()
 
     CameraPreviewLayout(

@@ -9,7 +9,7 @@ A Kotlin Multiplatform camera library. Provides a unified API for camera functio
 | Android | Android | CameraX | Kotlin | Android 7.0+  |
 | iOS | iosArm64 / iosSimulatorArm64 | AVFoundation | Kotlin/Native | iOS 15+  |
 | Desktop | JVM| JavaCV / OpenCV | Kotlin/JVM | JDK 17+ |
-| Web | WasmJs| Web Media API | Kotlin/Wasm + JavaScript | Modern Browser |
+| Web | WasmJs / Js| Web Media API | Kotlin/Wasm + JavaScript | Modern Browser |
 
 > Modern browsers supporting WebAssembly GC (WasmGC) and Media Capture API, including Chrome 119+, Edge 119+, Firefox 120+, and Safari 18.2+. Requires HTTPS or localhost.
 
@@ -113,6 +113,8 @@ iOS (`Info.plist`):
 ```xml
 <key>NSCameraUsageDescription</key>
 <string>The app requires access to the camera for functions such as taking photos and recording.</string>
+<key>NSPhotoLibraryAddUsageDescription</key>
+<string>Allows saving captured photos to your photo library.</string>
 ```
 
 ### 3. Camera Preview

@@ -8,6 +8,7 @@ apply:
 dependencies:
   - //lib/core
   - //lib/capture
+  - //lib/storage
   - //lib/controls
   - //lib/permission
   - $compose.runtime

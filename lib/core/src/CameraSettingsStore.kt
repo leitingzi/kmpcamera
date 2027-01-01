@@ -21,15 +21,6 @@ data class CameraSettings(
     }
 }
 
-/** Minimal key-value persistent storage used by [CameraSettingsStore]. */
-interface SettingsStorage {
-    fun getString(key: String): String?
-
-    fun putString(key: String, value: String)
-
-    fun remove(key: String)
-}
-
 /**
  * Loads, validates and persists [CameraSettings].
  *
@@ -91,20 +82,7 @@ class CameraSettingsStore(
             CameraLogger.warn("Ignoring invalid stored preview resolution: $raw")
         }
 
-        val rawMirror = runCatching {
-            storage.getString(KEY_MIRROR_PREVIEW)
-        }.onFailure {
-            CameraLogger.warn("Failed to read camera settings: ${it.message}", it)
-        }.getOrNull()
-
-        val mirror = when (rawMirror?.trim()?.lowercase()) {
-            "true" -> true
-            "false", null -> false
-            else -> {
-                CameraLogger.warn("Ignoring invalid stored preview mirror: $rawMirror")
-                false
-            }
-        }
+        val mirror = loadBoolean(KEY_MIRROR_PREVIEW) ?: false
 
         return CameraSettings(
             previewResolution = resolution ?: PreviewResolution.DEFAULT,
@@ -112,10 +90,39 @@ class CameraSettingsStore(
         )
     }
 
+    /**
+     * Reads a boolean setting, falling back to a legacy string value when the typed read is
+     * unavailable, so settings persisted before the typed storage existed keep their value.
+     */
+    private fun loadBoolean(key: String): Boolean? {
+        val typed = runCatching {
+            storage.getBoolean(key)
+        }.onFailure {
+            CameraLogger.warn("Failed to read camera settings: ${it.message}", it)
+        }.getOrNull()
+        if (typed != null) return typed
+
+        val raw = runCatching {
+            storage.getString(key)
+        }.onFailure {
+            CameraLogger.warn("Failed to read camera settings: ${it.message}", it)
+        }.getOrNull()
+
+        return when (raw?.trim()?.lowercase()) {
+            null -> null
+            "true" -> true
+            "false" -> false
+            else -> {
+                CameraLogger.warn("Ignoring invalid stored preview mirror: $raw")
+                null
+            }
+        }
+    }
+
     private fun persist(settings: CameraSettings) {
         runCatching {
             storage.putString(KEY_PREVIEW_RESOLUTION, settings.previewResolution.name)
-            storage.putString(KEY_MIRROR_PREVIEW, settings.mirrorPreview.toString())
+            storage.putBoolean(KEY_MIRROR_PREVIEW, settings.mirrorPreview)
         }.onFailure {
             CameraLogger.error("Failed to persist camera settings: ${it.message}", it)
         }

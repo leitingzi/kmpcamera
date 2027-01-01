@@ -8,6 +8,7 @@ apply:
 dependencies:
   - //lib/core
   - //lib/logger
+  - //lib/storage
   - $compose.runtime
   - $compose.ui
   - $libs.kotlinx.coroutines.core

@@ -37,5 +37,7 @@
 	</array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Allows saving captured photos to your photo library.</string>
 </dict>
 </plist>

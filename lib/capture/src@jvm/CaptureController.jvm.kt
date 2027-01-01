@@ -20,7 +20,7 @@ import javax.imageio.ImageIO
 import javax.swing.SwingUtilities
 
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
-actual class CaptureController internal constructor() {
+internal actual class PlatformCaptureController internal constructor() {
     actual val state: StateFlow<CaptureState>
         field = MutableStateFlow(CaptureState())
 
@@ -135,8 +135,8 @@ private fun BufferedImage.toCapturedPhoto(): CapturedPhoto {
 @Composable
 internal actual fun rememberPlatformCaptureController(
     previewController: CameraPreviewController,
-): CaptureController {
-    val controller = remember { CaptureController() }
+): PlatformCaptureController {
+    val controller = remember { PlatformCaptureController() }
 
     LaunchedEffect(previewController, controller) {
         previewController.camera.collect { device ->
