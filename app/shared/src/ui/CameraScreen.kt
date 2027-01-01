@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Exposure
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
@@ -94,11 +95,12 @@ fun CameraPreview() {
     var lens by remember { mutableStateOf(CameraLens.BACK) }
     val overlayControls = remember { getPlatform().supportsPreviewOverlay }
 
-    val startConfig = remember(settings.previewResolution, lens) {
+    val startConfig = remember(settings.previewResolution, lens, settings.mirrorPreview) {
         CameraStartConfig(
             lens = lens,
             previewFps = IntRange(15, 24),
             previewResolution = settings.previewResolution,
+            mirrorPreview = settings.mirrorPreview,
         )
     }
     val camera = rememberCameraPreviewScope(startConfig = startConfig)
@@ -141,6 +143,8 @@ fun CameraPreview() {
         lens = lens,
         previewResolution = settings.previewResolution,
         onPreviewResolutionChange = settingsStore::setPreviewResolution,
+        mirrorPreview = settings.mirrorPreview,
+        onMirrorPreviewChange = settingsStore::setMirrorPreview,
         torchState = torchState,
         zoomState = zoomState,
         zoomSliderState = zoomSliderState,
@@ -178,6 +182,8 @@ private fun CameraPreviewLayout(
     lens: CameraLens,
     previewResolution: PreviewResolution,
     onPreviewResolutionChange: (PreviewResolution) -> Unit,
+    mirrorPreview: Boolean,
+    onMirrorPreviewChange: (Boolean) -> Unit,
     torchState: TorchState,
     zoomState: ZoomState,
     zoomSliderState: SliderState,
@@ -226,6 +232,8 @@ private fun CameraPreviewLayout(
                     CameraControlsPanel(
                         previewResolution = previewResolution,
                         onPreviewResolutionChange = onPreviewResolutionChange,
+                        mirrorPreview = mirrorPreview,
+                        onMirrorPreviewChange = onMirrorPreviewChange,
                         zoomState = zoomState,
                         zoomSliderState = zoomSliderState,
                         exposureState = exposureState,
@@ -300,6 +308,8 @@ private fun CameraPreviewLayout(
                     CameraControlsPanel(
                         previewResolution = previewResolution,
                         onPreviewResolutionChange = onPreviewResolutionChange,
+                        mirrorPreview = mirrorPreview,
+                        onMirrorPreviewChange = onMirrorPreviewChange,
                         zoomState = zoomState,
                         zoomSliderState = zoomSliderState,
                         exposureState = exposureState,
@@ -451,6 +461,8 @@ private fun CameraTopBar(
 private fun CameraControlsPanel(
     previewResolution: PreviewResolution,
     onPreviewResolutionChange: (PreviewResolution) -> Unit,
+    mirrorPreview: Boolean,
+    onMirrorPreviewChange: (Boolean) -> Unit,
     zoomState: ZoomState,
     zoomSliderState: SliderState,
     exposureState: ExposureState,
@@ -586,6 +598,38 @@ private fun CameraControlsPanel(
                         }
                     }
                 }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Flip,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Mirror",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = mirrorPreview,
+                    onCheckedChange = onMirrorPreviewChange,
+                    modifier = Modifier.semantics {
+                        contentDescription = if (mirrorPreview) {
+                            "Preview mirror on"
+                        } else {
+                            "Preview mirror off"
+                        }
+                    },
+                )
             }
         }
     }
@@ -896,6 +940,8 @@ private fun CameraPreviewLayoutPreview() {
             lens = CameraLens.BACK,
             previewResolution = PreviewResolution.RECOMMENDED,
             onPreviewResolutionChange = {},
+            mirrorPreview = false,
+            onMirrorPreviewChange = {},
             torchState = TorchState.Off,
             zoomState = zoomState,
             zoomSliderState = zoomSliderState,

@@ -26,6 +26,7 @@ class CameraPreviewScope internal constructor(
     fun setLens(lens: CameraLens) = viewModel.setLens(lens)
     fun setPreviewResolution(resolution: PreviewResolution) =
         viewModel.setPreviewResolution(resolution)
+    fun setMirrorPreview(mirrored: Boolean) = viewModel.setMirrorPreview(mirrored)
 }
 
 /** Creates and binds a preview scope whose lifetime follows this composition. */

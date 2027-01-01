@@ -11,7 +11,7 @@ A Kotlin Multiplatform camera library. Provides a unified API for camera functio
 | Desktop | JVM| JavaCV / OpenCV | Kotlin/JVM | JDK 17+ |
 | Web | WasmJs| Web Media API | Kotlin/Wasm + JavaScript | Modern Browser |
 
-> > Modern browsers supporting WebAssembly GC (WasmGC) and Media Capture API, including Chrome 119+, Edge 119+, Firefox 120+, and Safari 18.2+. Requires HTTPS or localhost.
+> Modern browsers supporting WebAssembly GC (WasmGC) and Media Capture API, including Chrome 119+, Edge 119+, Firefox 120+, and Safari 18.2+. Requires HTTPS or localhost.
 
 ## Platform Support
 
@@ -26,7 +26,7 @@ A Kotlin Multiplatform camera library. Provides a unified API for camera functio
 | Frame Rate | ✅ | ✅ | ✅ | ✅ |
 | Aspect Ratio | 📝 | 📝 | 📝 | 📝 |
 | Preview Scale | 📝 | 📝 | 📝 | 📝 |
-| Preview Mirror | 📝 | 📝 | 📝 | 📝 |
+| Preview Mirror | ✅ | ✅ | ✅ | ✅ |
 | Preview Rotation | 📝 | 📝 | 📝 | 📝 |
 | **Controls** | | | | |
 | Torch | ✅ | ✅ | 🟡 | 🟡 |
@@ -162,7 +162,7 @@ fun CameraPreview() {
 - **Desktop preview:** Uses JavaCV (`OpenCVFrameGrabber`). `BACK` prefers the first camera, `FRONT` prefers the second and falls back to any available camera. Zoom is applied digitally to preview frames.
 - **Desktop torch:** Works only when the OpenCV backend exposes torch control (e.g. macOS AVFoundation). On Windows/Linux it stays `Unavailable`.
 - **Desktop exposure:** Not supported. OpenCV frame grabbers expose manual exposure in backend-specific units rather than EV compensation, so the controller stays `Unavailable`.
-- **Web preview:** Video mode by default. Place UI outside the preview area. Use `CameraPreviewCanvasContent` on wasmJs for overlay UI..
+- **Web preview:** Video mode by default. Place UI outside the preview area. Use `CameraPreviewCanvasContent` on wasmJs for overlay UI.
 - **Web zoom:** Uses MediaStream Image Capture zoom track constraints. Support varies by browser and camera. Zoom adjustment preserves the track's other constraints so the camera stream stays alive.
 - **Web torch:** Uses the track’s torch constraint for constant flashlight only (not photo flash). Unavailable if the capability is missing.
 - **Web exposure:** Uses the track’s `exposureCompensation` constraint (in EV). Support varies by browser and camera (mainly Chromium on Android); it stays `Unavailable` when the capability is missing. Other track constraints (zoom, torch, resolution) are preserved.

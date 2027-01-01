@@ -5,6 +5,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
@@ -30,6 +31,7 @@ import kotlin.time.Duration.Companion.milliseconds
 fun CameraPreviewCanvasContent(
     controller: CameraPreviewController,
     modifier: Modifier = Modifier,
+    mirrorPreview: Boolean = false,
 ) {
     val video = remember {
         (document.createElement("video") as HTMLVideoElement).apply {
@@ -147,7 +149,13 @@ fun CameraPreviewCanvasContent(
         }
     }
 
-    Canvas(modifier = modifier.onSizeChanged { previewSize = it }) {
+    Canvas(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = if (mirrorPreview) -1f else 1f
+            }
+            .onSizeChanged { previewSize = it }
+    ) {
         val bitmap = frame ?: return@Canvas
         val scale = maxOf(size.width / bitmap.width, size.height / bitmap.height)
         val drawWidth = bitmap.width * scale

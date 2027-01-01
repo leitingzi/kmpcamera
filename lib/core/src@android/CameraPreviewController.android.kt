@@ -31,6 +31,22 @@ actual class CameraPreviewController(
 
     private var cameraProvider: ProcessCameraProvider? = null
     private var sessionConfig: SessionConfig? = null
+    private var preview: Preview? = null
+    private var mirrorPreview: Boolean = false
+
+    /**
+     * Applies the horizontal mirror mode to the active preview without rebinding the camera.
+     *
+     * CameraX mirrors front-facing previews by default, so this explicitly sets the requested
+     * orientation (forward by default) on Android 13+.
+     */
+    fun setMirrorPreview(mirrored: Boolean) {
+        if (mirrorPreview == mirrored) return
+        mirrorPreview = mirrored
+        preview?.setMirrorMode(
+            if (mirrored) MirrorMode.MIRROR_MODE_ON else MirrorMode.MIRROR_MODE_OFF
+        )
+    }
 
     actual suspend fun start(startConfig: CameraStartConfig) {
         val provider = ProcessCameraProvider.awaitInstance(appContext)
@@ -38,6 +54,9 @@ actual class CameraPreviewController(
 
         val resolution = startConfig.previewResolution
         val preview = Preview.Builder().apply {
+            setMirrorMode(
+                if (mirrorPreview) MirrorMode.MIRROR_MODE_ON else MirrorMode.MIRROR_MODE_OFF
+            )
             val width = resolution.width
             val height = resolution.height
             if (width != null && height != null) {
@@ -59,6 +78,7 @@ actual class CameraPreviewController(
                 surfaceRequests.value = request
             }
         }
+        this.preview = preview
 
         val imageCapture = ImageCapture.Builder()
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
@@ -87,6 +107,7 @@ actual class CameraPreviewController(
         sessionConfig?.let { cameraProvider?.unbind(it) }
         sessionConfig = null
         cameraProvider = null
+        preview = null
         camera.value = null
         imageCapture.value = null
         surfaceRequests.value = null

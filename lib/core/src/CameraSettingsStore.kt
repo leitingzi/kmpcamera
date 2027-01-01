@@ -7,10 +7,12 @@ import types.PreviewResolution
  * Persistent camera preferences.
  *
  * [previewResolution] defaults to [PreviewResolution.DEFAULT] (`P720`, 1280×720) and is
- * validated when loaded or updated.
+ * validated when loaded or updated. [mirrorPreview] defaults to `false` (forward/normal
+ * orientation) and is persisted as a boolean.
  */
 data class CameraSettings(
     val previewResolution: PreviewResolution = PreviewResolution.DEFAULT,
+    val mirrorPreview: Boolean = false,
 ) {
     init {
         require(previewResolution.isValid) {
@@ -58,6 +60,20 @@ class CameraSettingsStore(
         CameraLogger.info("Preview resolution updated: $resolution")
     }
 
+    fun setMirrorPreview(mirrored: Boolean) {
+        val current = settings.value
+        if (current.mirrorPreview == mirrored) {
+            CameraLogger.debug("Preview mirror unchanged: $mirrored")
+            return
+        }
+
+        val updated = current.copy(mirrorPreview = mirrored)
+        persist(updated)
+        settings.value = updated
+
+        CameraLogger.info("Preview mirror updated: $mirrored")
+    }
+
     /** Re-reads the persisted settings from [storage]. */
     fun reload() {
         settings.value = load()
@@ -75,12 +91,31 @@ class CameraSettingsStore(
             CameraLogger.warn("Ignoring invalid stored preview resolution: $raw")
         }
 
-        return CameraSettings(previewResolution = resolution ?: PreviewResolution.DEFAULT)
+        val rawMirror = runCatching {
+            storage.getString(KEY_MIRROR_PREVIEW)
+        }.onFailure {
+            CameraLogger.warn("Failed to read camera settings: ${it.message}", it)
+        }.getOrNull()
+
+        val mirror = when (rawMirror?.trim()?.lowercase()) {
+            "true" -> true
+            "false", null -> false
+            else -> {
+                CameraLogger.warn("Ignoring invalid stored preview mirror: $rawMirror")
+                false
+            }
+        }
+
+        return CameraSettings(
+            previewResolution = resolution ?: PreviewResolution.DEFAULT,
+            mirrorPreview = mirror,
+        )
     }
 
     private fun persist(settings: CameraSettings) {
         runCatching {
             storage.putString(KEY_PREVIEW_RESOLUTION, settings.previewResolution.name)
+            storage.putString(KEY_MIRROR_PREVIEW, settings.mirrorPreview.toString())
         }.onFailure {
             CameraLogger.error("Failed to persist camera settings: ${it.message}", it)
         }
@@ -88,6 +123,7 @@ class CameraSettingsStore(
 
     companion object {
         const val KEY_PREVIEW_RESOLUTION = "preview_resolution"
+        const val KEY_MIRROR_PREVIEW = "preview_mirror"
     }
 }
 

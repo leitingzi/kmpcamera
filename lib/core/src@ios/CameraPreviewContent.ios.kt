@@ -11,13 +11,20 @@ actual fun rememberCameraPreviewController(): CameraPreviewController {
 }
 
 @Composable
-actual fun CameraPreviewContent(controller: CameraPreviewController, modifier: Modifier) {
+actual fun CameraPreviewContent(
+    controller: CameraPreviewController,
+    modifier: Modifier,
+    mirrorPreview: Boolean,
+) {
     val session by controller.sessions.collectAsStateWithLifecycle()
 
     UIKitView(
-        factory = { CameraPreviewUIView(session) },
+        factory = { CameraPreviewUIView(session, mirrorPreview) },
         modifier = modifier,
-        update = { view -> view.session = session },
+        update = { view ->
+            view.session = session
+            view.mirrorPreview = mirrorPreview
+        },
         onRelease = { view -> view.release() },
     )
 }

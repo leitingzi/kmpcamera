@@ -3,6 +3,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -14,7 +15,11 @@ actual fun rememberCameraPreviewController(): CameraPreviewController {
 
 
 @Composable
-actual fun CameraPreviewContent(controller: CameraPreviewController, modifier: Modifier) {
+actual fun CameraPreviewContent(
+    controller: CameraPreviewController,
+    modifier: Modifier,
+    mirrorPreview: Boolean,
+) {
     val frame by controller.frames.collectAsStateWithLifecycle()
     val bitmap = remember(frame) { frame?.toComposeImageBitmap() }
 
@@ -22,7 +27,9 @@ actual fun CameraPreviewContent(controller: CameraPreviewController, modifier: M
         Image(
             bitmap = imageBitmap,
             contentDescription = null,
-            modifier = modifier,
+            modifier = modifier.graphicsLayer {
+                scaleX = if (mirrorPreview) -1f else 1f
+            },
             contentScale = ContentScale.Crop
         )
     }

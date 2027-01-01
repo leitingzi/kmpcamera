@@ -19,6 +19,10 @@ expect class CameraPreviewController {
 @Composable
 expect fun rememberCameraPreviewController(): CameraPreviewController
 
-/** Renders the native preview owned by [controller]. */
+/** Renders the native preview owned by [controller]. [mirrorPreview] flips it horizontally. */
 @Composable
-expect fun CameraPreviewContent(controller: CameraPreviewController, modifier: Modifier)
+expect fun CameraPreviewContent(
+    controller: CameraPreviewController,
+    modifier: Modifier,
+    mirrorPreview: Boolean = false,
+)

@@ -25,6 +25,13 @@ actual class CameraPreviewController {
     val videoTrack: StateFlow<MediaStreamTrack?>
         field = MutableStateFlow<MediaStreamTrack?>(null)
 
+    /**
+     * Facing mode of the active video track as reported by the browser (`"user"` or
+     * `"environment"`), or `null` when no camera is active.
+     */
+    val facingMode: StateFlow<String?>
+        field = MutableStateFlow<String?>(null)
+
     internal var previewFpsRange: IntRange = 60..60
         private set
 
@@ -57,6 +64,7 @@ actual class CameraPreviewController {
         activeStream?.let(::stopStream)
         activeStream = null
         videoTrack.value = null
+        facingMode.value = null
 
         val stream = try {
             requestStream(constraints)
@@ -68,7 +76,9 @@ actual class CameraPreviewController {
 
         activeStream = stream
         val videoTracks = stream.getVideoTracks()
-        videoTrack.value = if (videoTracks.length > 0) videoTracks[0] else null
+        val track = if (videoTracks.length > 0) videoTracks[0] else null
+        videoTrack.value = track
+        facingMode.value = resolveFacingMode(track, startConfig.lens)
         activeVideo?.let { bindVideo(it, stream) }
     }
 
@@ -76,6 +86,7 @@ actual class CameraPreviewController {
         activeStream?.let(::stopStream)
         activeStream = null
         videoTrack.value = null
+        facingMode.value = null
         activeVideo?.let(::stopPreview)
     }
 
@@ -113,6 +124,15 @@ actual class CameraPreviewController {
     }
 }
 
+private fun resolveFacingMode(track: MediaStreamTrack?, lens: CameraLens): String {
+    val reported = track?.let(::trackFacingMode).orEmpty()
+    if (reported.isNotEmpty()) return reported
+    return when (lens) {
+        CameraLens.FRONT -> "user"
+        CameraLens.BACK -> "environment"
+    }
+}
+
 private fun cameraConstraints(
     facing: String,
     fps: Int,
@@ -129,3 +149,14 @@ private external fun cameraConstraintsJs(
 
 @JsFun("(video) => { const result = video.play(); if (result && typeof result.catch === 'function') result.catch(() => {}); }")
 private external fun playVideo(video: HTMLVideoElement)
+
+@JsFun("""(track) => {
+    try {
+        const settings = track && typeof track.getSettings === 'function' ? track.getSettings() : null;
+        const facing = settings ? settings.facingMode : '';
+        return typeof facing === 'string' ? facing : '';
+    } catch (error) {
+        return '';
+    }
+}""")
+private external fun trackFacingMode(track: MediaStreamTrack): String

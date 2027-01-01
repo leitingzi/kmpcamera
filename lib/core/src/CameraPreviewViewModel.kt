@@ -20,6 +20,7 @@ class CameraPreviewViewModel(
             value = CameraState(
                 lens = initialConfig.lens,
                 previewResolution = initialConfig.previewResolution,
+                mirrorPreview = initialConfig.mirrorPreview,
             )
         )
 
@@ -72,18 +73,24 @@ class CameraPreviewViewModel(
             return
         }
 
+        val previousConfig = this.startConfig
         this.startConfig = startConfig
 
         updateState {
             copy(
                 lens = startConfig.lens,
                 previewResolution = startConfig.previewResolution,
+                mirrorPreview = startConfig.mirrorPreview,
             )
         }
 
         CameraLogger.info("Start config updated: $startConfig")
 
-        if (previewJob?.isActive == true) {
+        val requiresRestart = previousConfig.lens != startConfig.lens ||
+            previousConfig.previewFps != startConfig.previewFps ||
+            previousConfig.previewResolution != startConfig.previewResolution
+
+        if (requiresRestart && previewJob?.isActive == true) {
             stopInternal()
             start()
         }
@@ -108,6 +115,7 @@ class CameraPreviewViewModel(
             copy(
                 lens = config.lens,
                 previewResolution = config.previewResolution,
+                mirrorPreview = config.mirrorPreview,
             )
         }
 
@@ -235,6 +243,22 @@ class CameraPreviewViewModel(
             stopInternal()
             start()
         }
+    }
+
+    /** Flips the preview horizontally without restarting the camera. */
+    fun setMirrorPreview(mirrored: Boolean) {
+        if (state.value.mirrorPreview == mirrored) {
+            CameraLogger.debug("Preview mirror unchanged: $mirrored")
+            return
+        }
+
+        startConfig = startConfig.copy(mirrorPreview = mirrored)
+
+        updateState {
+            copy(mirrorPreview = mirrored)
+        }
+
+        CameraLogger.info("Preview mirror updated: $mirrored")
     }
 
     override fun onCleared() {

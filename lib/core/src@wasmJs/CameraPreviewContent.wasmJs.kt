@@ -10,14 +10,26 @@ actual fun rememberCameraPreviewController(): CameraPreviewController {
 
 /** Default Web preview mode: native [CameraPreviewVideoContent]. */
 @Composable
-actual fun CameraPreviewContent(controller: CameraPreviewController, modifier: Modifier) {
+actual fun CameraPreviewContent(
+    controller: CameraPreviewController,
+    modifier: Modifier,
+    mirrorPreview: Boolean,
+) {
     val previewMode = remember { PreviewMode.DEFAULT }
     when(previewMode) {
         PreviewMode.VIDEO -> {
-            CameraPreviewVideoContent(controller = controller, modifier = modifier)
+            CameraPreviewVideoContent(
+                controller = controller,
+                modifier = modifier,
+                mirrorPreview = mirrorPreview,
+            )
         }
         PreviewMode.CANVAS -> {
-            CameraPreviewCanvasContent(controller = controller, modifier = modifier)
+            CameraPreviewCanvasContent(
+                controller = controller,
+                modifier = modifier,
+                mirrorPreview = mirrorPreview,
+            )
         }
     }
 }
