@@ -110,4 +110,49 @@ class SettingsStorageContractTest {
         assertNull(storage.getInt("not-a-number"))
         assertEquals(7, storage.getInt("whitespace-number"))
     }
+
+    @Test
+    fun listsRoundTripThroughStringPrimitives() {
+        val storage = InMemorySettingsStorage()
+
+        storage.putStringList("strings", listOf("a", "b,c", "", "d\\e", " comma,"))
+        storage.putIntList("ints", listOf(1, -2, 42))
+        storage.putLongList("longs", listOf(9_000_000_000L, 0L))
+        storage.putFloatList("floats", listOf(3.5f, -0.25f))
+        storage.putDoubleList("doubles", listOf(2.718281828, 0.0))
+        storage.putBooleanList("booleans", listOf(true, false, true))
+
+        assertEquals(listOf("a", "b,c", "", "d\\e", " comma,"), storage.getStringList("strings"))
+        assertEquals(listOf(1, -2, 42), storage.getIntList("ints"))
+        assertEquals(listOf(9_000_000_000L, 0L), storage.getLongList("longs"))
+        assertEquals(listOf(3.5f, -0.25f), storage.getFloatList("floats"))
+        assertEquals(listOf(2.718281828, 0.0), storage.getDoubleList("doubles"))
+        assertEquals(listOf(true, false, true), storage.getBooleanList("booleans"))
+    }
+
+    @Test
+    fun missingListsAreNullAndEmptyListsAreStorable() {
+        val storage = InMemorySettingsStorage()
+
+        assertNull(storage.getStringList("missing"))
+        assertNull(storage.getIntList("missing"))
+
+        storage.putStringList("empty", emptyList())
+        assertEquals(emptyList(), storage.getStringList("empty"))
+        assertEquals("", storage.getString("empty"))
+    }
+
+    @Test
+    fun malformedListValuesAreNull() {
+        val storage = InMemorySettingsStorage()
+        storage.put("bad-escape", "a\\x")
+        storage.put("dangling-escape", "a\\")
+        storage.put("bad-int", "1,two")
+        storage.put("bad-boolean", "true,maybe")
+
+        assertNull(storage.getStringList("bad-escape"))
+        assertNull(storage.getStringList("dangling-escape"))
+        assertNull(storage.getIntList("bad-int"))
+        assertNull(storage.getBooleanList("bad-boolean"))
+    }
 }

@@ -25,7 +25,10 @@ private class UserDefaultsSettingsStorage : SettingsStorage {
     }
 
     override fun getBoolean(key: String): Boolean? {
-        if (defaults.objectForKey(key) == null) return null
+        if (defaults.objectForKey(key) == null) {
+            return null
+        }
+
         defaults.stringForKey(key)?.let { raw ->
             return when (raw.trim().lowercase()) {
                 "true" -> true
@@ -33,6 +36,7 @@ private class UserDefaultsSettingsStorage : SettingsStorage {
                 else -> null
             }
         }
+
         return defaults.boolForKey(key)
     }
 
@@ -41,8 +45,14 @@ private class UserDefaultsSettingsStorage : SettingsStorage {
     }
 
     override fun getInt(key: String): Int? {
-        if (defaults.objectForKey(key) == null) return null
-        defaults.stringForKey(key)?.let { return it.trim().toIntOrNull() }
+        if (defaults.objectForKey(key) == null) {
+            return null
+        }
+
+        defaults.stringForKey(key)?.let {
+            return it.trim().toIntOrNull()
+        }
+
         return defaults.integerForKey(key).toInt()
     }
 
@@ -51,8 +61,14 @@ private class UserDefaultsSettingsStorage : SettingsStorage {
     }
 
     override fun getLong(key: String): Long? {
-        if (defaults.objectForKey(key) == null) return null
-        defaults.stringForKey(key)?.let { return it.trim().toLongOrNull() }
+        if (defaults.objectForKey(key) == null) {
+            return null
+        }
+
+        defaults.stringForKey(key)?.let {
+            return it.trim().toLongOrNull()
+        }
+
         return defaults.integerForKey(key)
     }
 
@@ -61,8 +77,14 @@ private class UserDefaultsSettingsStorage : SettingsStorage {
     }
 
     override fun getFloat(key: String): Float? {
-        if (defaults.objectForKey(key) == null) return null
-        defaults.stringForKey(key)?.let { return it.trim().toFloatOrNull() }
+        if (defaults.objectForKey(key) == null) {
+            return null
+        }
+
+        defaults.stringForKey(key)?.let {
+            return it.trim().toFloatOrNull()
+        }
+
         return defaults.floatForKey(key)
     }
 
@@ -71,8 +93,14 @@ private class UserDefaultsSettingsStorage : SettingsStorage {
     }
 
     override fun getDouble(key: String): Double? {
-        if (defaults.objectForKey(key) == null) return null
-        defaults.stringForKey(key)?.let { return it.trim().toDoubleOrNull() }
+        if (defaults.objectForKey(key) == null) {
+            return null
+        }
+
+        defaults.stringForKey(key)?.let {
+            return it.trim().toDoubleOrNull()
+        }
+
         return defaults.doubleForKey(key)
     }
 

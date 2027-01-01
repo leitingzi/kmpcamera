@@ -41,7 +41,7 @@ A Kotlin Multiplatform camera library. Provides a unified API for camera functio
 | **Output** | | | | |
 | Capture | ✅ | ✅ | ✅ | ✅ |
 | High-res Capture | 📝 | 📝 | 📝🟡 | 📝🟡 |
-| Video Recording | 📝 | 📝 | 📝 | 📝 |
+| Video Recording | ✅ | ✅ | ✅ | ✅ |
 | Audio Recording | 📝 | 📝 | 📝 | 📝 |
 | Frame Analysis | ✅ | ✅ | ✅ | 🟡 |
 | Raw Frame Access | 📝 | 📝 | 📝 | 📝 |
@@ -68,6 +68,19 @@ kmpcamera-capture = { module = "io.github.leitingzi:kmpcamera-capture", version.
 kmpcamera-record = { module = "io.github.leitingzi:kmpcamera-record", version.ref = "kmpcamera" }
 kmpcamera-storage = { module = "io.github.leitingzi:kmpcamera-storage", version.ref = "kmpcamera" }
 kmpcamera-analysis = { module = "io.github.leitingzi:kmpcamera-analysis", version.ref = "kmpcamera" }
+kmpcamera-logger = { module = "io.github.leitingzi:kmpcamera-logger", version.ref = "kmpcamera" }
+
+[bundles]
+kmpcamera-all = [
+    "kmpcamera-core",
+    "kmpcamera-permission",
+    "kmpcamera-controls",
+    "kmpcamera-capture",
+    "kmpcamera-record",
+    "kmpcamera-storage",
+    "kmpcamera-analysis",
+    "kmpcamera-logger",
+]
 ```
 
 #### Module Description
@@ -92,6 +105,21 @@ kotlin {
             implementation(libs.kmpcamera.record)
             implementation(libs.kmpcamera.storage)
             implementation(libs.kmpcamera.analysis)
+            
+            // use bundles
+            implementation(libs.kmpcamera.all)
+        }
+    }
+}
+```
+
+Use bundles
+
+```kotlin
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            implementation(libs.kmpcamera.all)
         }
     }
 }
@@ -108,6 +136,7 @@ dependencies:
   - libs.kmpcamera.record
   - libs.kmpcamera.storage
   - libs.kmpcamera.analysis
+  - libs.kmpcamera.logger
 ```
 
 ### 2. Platform Settings

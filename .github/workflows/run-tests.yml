@@ -1,0 +1,46 @@
+name: Run lib/test tests (all platforms)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # lib/test platforms: android, iosArm64, iosSimulatorArm64, jvm, wasmJs, js
+          # JVM tests use the JVM fake camera (FFmpeg/OpenCV) and Robolectric for Android.
+          - os: ubuntu-latest
+            platform: jvm
+          - os: ubuntu-latest
+            platform: android
+          - os: ubuntu-latest
+            platform: js
+          - os: ubuntu-latest
+            platform: wasmJs
+          # iOS tests are simulator-based and need macOS to compile/run.
+          # iosArm64 (device) tests cannot run on CI, only iosSimulatorArm64.
+          - os: macos-latest
+            platform: iosSimulatorArm64
+
+    runs-on: ${{ matrix.os }}
+    name: test ${{ matrix.platform }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Run tests
+        run: sh ./kotlin test -p ${{ matrix.platform }} --include-module test
+
+      - name: Upload test reports
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports-${{ matrix.platform }}
+          path: |
+            **/build/**/test-results*
+            **/build/**/reports/tests*
+          if-no-files-found: ignore
+          retention-days: 7
