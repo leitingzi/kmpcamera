@@ -1,8 +1,9 @@
-import androidx.compose.material3.Text
+package org.example.kmpcamera
+
 import androidx.compose.ui.window.ComposeViewport
 
 fun main() {
     ComposeViewport {
-        Text("Hello, world!")
+
     }
 }
