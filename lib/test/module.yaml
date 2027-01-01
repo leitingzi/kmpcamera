@@ -44,7 +44,7 @@ dependencies@android:
 dependencies@jvm:
   - $libs.javacv
   - $libs.opencv.platform
-  - org.bytedeco:ffmpeg-platform:8.1.2-1.5.14
+  - $libs.ffmpeg.platform
 
 settings:
   compose: enabled

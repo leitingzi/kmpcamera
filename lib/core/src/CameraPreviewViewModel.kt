@@ -75,7 +75,7 @@ class CameraPreviewViewModel(
             return
         }
 
-        val previousConfig = this.startConfig
+        (val lens, val previewFps, val previewResolution, val cameraId) = this.startConfig
         this.startConfig = startConfig
 
         updateState {
@@ -89,10 +89,10 @@ class CameraPreviewViewModel(
 
         CameraLogger.info("Start config updated: $startConfig")
 
-        val requiresRestart = previousConfig.lens != startConfig.lens ||
-            previousConfig.previewFps != startConfig.previewFps ||
-            previousConfig.previewResolution != startConfig.previewResolution ||
-            previousConfig.cameraId != startConfig.cameraId
+        val requiresRestart = lens != startConfig.lens ||
+            previewFps != startConfig.previewFps ||
+            previewResolution != startConfig.previewResolution ||
+            cameraId != startConfig.cameraId
 
         if (requiresRestart && previewJob?.isActive == true) {
             stopInternal()
@@ -233,7 +233,7 @@ class CameraPreviewViewModel(
     }
 
     private fun applyCameraSelection(config: CameraStartConfig) {
-        val previous = startConfig
+        (val lens, val cameraId) = startConfig
         this.startConfig = config
 
         updateState {
@@ -242,7 +242,7 @@ class CameraPreviewViewModel(
 
         CameraLogger.info("Selecting camera: id=${config.cameraId}, lens=${config.lens}")
 
-        if (previous.cameraId != config.cameraId || previous.lens != config.lens) {
+        if (cameraId != config.cameraId || lens != config.lens) {
             restartPreviewIfRunning()
         }
     }

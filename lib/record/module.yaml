@@ -20,6 +20,9 @@ dependencies@android:
 
 dependencies@jvm:
   - $libs.javacv
+  # javacv only provides the Java API; ffmpeg-platform supplies the native libraries
+  # FFmpegFrameRecorder loads in its static initializer (avcodec/avformat/swscale).
+  - $libs.ffmpeg.platform
 
 dependencies@js:
   - $libs.kotlinx.browser

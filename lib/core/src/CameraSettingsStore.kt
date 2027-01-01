@@ -100,7 +100,9 @@ class CameraSettingsStore(
         }.onFailure {
             CameraLogger.warn("Failed to read camera settings: ${it.message}", it)
         }.getOrNull()
-        if (typed != null) return typed
+        if (typed != null) {
+            return typed
+        }
 
         val raw = runCatching {
             storage.getString(key)

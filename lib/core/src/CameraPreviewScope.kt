@@ -23,12 +23,17 @@ class CameraPreviewScope internal constructor(
     val state: StateFlow<CameraState> get() = viewModel.state
 
     fun start() = viewModel.start()
+
     fun stop() = viewModel.stop()
+
     fun setLens(lens: CameraLens) = viewModel.setLens(lens)
+
     fun setCamera(device: CameraDeviceInfo) = viewModel.setCamera(device)
+
     fun setCameraId(cameraId: String?) = viewModel.setCameraId(cameraId)
-    fun setPreviewResolution(resolution: PreviewResolution) =
-        viewModel.setPreviewResolution(resolution)
+
+    fun setPreviewResolution(resolution: PreviewResolution) = viewModel.setPreviewResolution(resolution)
+
     fun setMirrorPreview(mirrored: Boolean) = viewModel.setMirrorPreview(mirrored)
 }
 

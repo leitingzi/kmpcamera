@@ -9,6 +9,9 @@ dependencies:
   - $compose.preview
   - $libs.kotlinx.coroutines.swing
   - $libs.logback.classic
+  # @platform dependencies of the lib modules are not exported; the JVM app needs the
+  # FFmpeg native libraries on its own runtime classpath for video recording.
+  - $libs.ffmpeg.platform
 
 settings:
   compose: enabled
