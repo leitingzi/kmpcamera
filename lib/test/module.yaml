@@ -1,3 +1,47 @@
 product:
   type: kmp/lib
   platforms: [ android, iosArm64, iosSimulatorArm64, jvm, wasmJs, js ]
+
+apply:
+  - //mirrors.module-template.yaml
+
+# The test module depends on every lib module it tests. All test code lives in
+# test/ (common) and test@<platform>/ folders; this module ships no production code.
+dependencies:
+  - //lib/core
+  - //lib/capture
+  - //lib/controls
+  - //lib/permission
+  - //lib/record
+  - //lib/storage
+  - //lib/logger
+  - //lib/analysis
+  # CapturedPhoto exposes Compose ImageBitmap, so compose.ui must be on the classpath.
+  - $compose.runtime
+  - $compose.ui
+  - $libs.kotlinx.coroutines.core
+  # runTest for suspending camera-controller tests on js/wasmJs/native.
+  - org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0
+
+dependencies@android:
+  # Robolectric fake Camera2 devices (ShadowCameraManager/ShadowCameraCharacteristics)
+  # let the android tests exercise camera enumeration without a device or emulator.
+  - org.robolectric:robolectric:4.16.1
+  # Amper does not expose all transitive deps; @Config lives in the annotations artifact
+  # and Shadow.extract in shadowapi.
+  - org.robolectric:annotations:4.16.1
+  - org.robolectric:shadowapi:4.16.1
+  # RobolectricTestRunner is a JUnit4 runner; android local tests need JUnit4 on the classpath.
+  - junit:junit:4.13.2
+
+# The lib modules declare their platform deps (JavaCV/OpenCV, CameraX) with @platform
+# qualifiers, which are not exported to dependants; re-declare what the JVM camera tests need.
+# ffmpeg-platform provides the native libraries FFmpegFrameRecorder needs to record the
+# synthetic fake-camera video file (OpenCV's own natives only *decode*).
+dependencies@jvm:
+  - $libs.javacv
+  - $libs.opencv.platform
+  - org.bytedeco:ffmpeg-platform:8.1.2-1.5.14
+
+settings:
+  compose: enabled

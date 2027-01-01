@@ -9,6 +9,7 @@ dependencies:
   - //lib/core
   - //lib/logger
   - $compose.runtime
+  - $compose.ui
   - $libs.kotlinx.coroutines.core
   - $libs.androidx.lifecycle.runtime.compose
 
