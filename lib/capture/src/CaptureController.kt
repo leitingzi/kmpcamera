@@ -1,5 +1,6 @@
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -8,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import PhotoSaveResult
+import type.CaptureQuality
 import type.CaptureState
 import type.CaptureStorageMode
 import type.CaptureStoragePolicy
@@ -23,7 +25,8 @@ import type.PhotoSaveState
  * running. Captured photos are always kept in memory ([CaptureState.lastPhoto]) and forwarded
  * to the registered [PhotoCaptureCallback]. Depending on the [CaptureStoragePolicy] set on
  * [rememberCaptureController], photos are additionally persisted through lib/storage's
- * [PhotoStorage], with progress exposed via [photoSaveState].
+ * [PhotoStorage], with progress exposed via [photoSaveState]. [setCaptureQuality] switches
+ * between the preview-sized still path and the largest still resolution the camera supports.
  */
 class CaptureController internal constructor(
     private val platform: PlatformCaptureController,
@@ -39,6 +42,14 @@ class CaptureController internal constructor(
     /** Takes a single still photo using the bound camera session. */
     fun capture() {
         platform.capture()
+    }
+
+    /**
+     * Selects the resolution used by [capture]. High-resolution captures are only applied when
+     * [CaptureState.isHighResSupported] is true; the choice is replayed when the camera rebinds.
+     */
+    fun setCaptureQuality(quality: CaptureQuality) {
+        platform.setCaptureQuality(quality)
     }
 
     /** Registers the callback invoked after each successful capture. */
@@ -89,6 +100,8 @@ class CaptureController internal constructor(
  * [storagePolicy] selects whether captured photos stay in memory only or are also persisted
  * through the storage module ([PhotoStorage]). [photoStorage] overrides the platform storage
  * used for persistence; by default the platform storage from lib/storage is used.
+ * [captureQuality] selects the still-photo resolution; use [CaptureController.setCaptureQuality]
+ * to change it at runtime.
  */
 @Composable
 fun rememberCaptureController(
@@ -96,6 +109,7 @@ fun rememberCaptureController(
     callback: PhotoCaptureCallback? = null,
     storagePolicy: CaptureStoragePolicy = CaptureStoragePolicy(),
     photoStorage: PhotoStorage? = null,
+    captureQuality: CaptureQuality = CaptureQuality.Standard,
 ): CaptureController {
     val platformController = rememberPlatformCaptureController(previewController)
     val defaultPhotoStorage = rememberPhotoStorage()
@@ -106,6 +120,10 @@ fun rememberCaptureController(
     }
     val latestCallback = rememberUpdatedState(callback)
     val latestPolicy = rememberUpdatedState(storagePolicy)
+
+    LaunchedEffect(controller, captureQuality) {
+        controller.setCaptureQuality(captureQuality)
+    }
 
     DisposableEffect(controller) {
         val bridge = object : PhotoCaptureCallback {
@@ -129,6 +147,19 @@ fun rememberCaptureController(
     return controller
 }
 
+/** Switches between [CaptureQuality.Standard] and [CaptureQuality.HighResolution]. */
+fun CaptureController.toggleHighRes() {
+    val current = state.value
+    if (!current.isHighResSupported) return
+    setCaptureQuality(
+        if (current.captureQuality == CaptureQuality.HighResolution) {
+            CaptureQuality.Standard
+        } else {
+            CaptureQuality.HighResolution
+        }
+    )
+}
+
 /** Observes the capture state from a composition. */
 @Composable
 fun rememberCaptureState(controller: CaptureController): CaptureState {
@@ -147,6 +178,8 @@ internal expect class PlatformCaptureController {
     val state: StateFlow<CaptureState>
 
     fun capture()
+
+    fun setCaptureQuality(quality: CaptureQuality)
 
     fun setCallback(callback: PhotoCaptureCallback?)
 

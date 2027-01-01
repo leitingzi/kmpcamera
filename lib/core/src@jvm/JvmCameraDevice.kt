@@ -6,6 +6,8 @@ import org.bytedeco.opencv.global.opencv_videoio.CAP_PROP_AUTO_WB
 import org.bytedeco.opencv.global.opencv_videoio.CAP_PROP_AUTOFOCUS
 import org.bytedeco.opencv.global.opencv_videoio.CAP_PROP_BACKEND
 import org.bytedeco.opencv.global.opencv_videoio.CAP_PROP_EXPOSURE
+import org.bytedeco.opencv.global.opencv_videoio.CAP_PROP_FRAME_HEIGHT
+import org.bytedeco.opencv.global.opencv_videoio.CAP_PROP_FRAME_WIDTH
 import org.bytedeco.opencv.global.opencv_videoio.CAP_PROP_FOCUS
 import org.bytedeco.opencv.global.opencv_videoio.CAP_PROP_IOS_DEVICE_TORCH
 import org.bytedeco.opencv.global.opencv_videoio.CAP_PROP_WB_TEMPERATURE
@@ -67,6 +69,12 @@ class JvmCameraDevice internal constructor(
     /** Current white balance color temperature in Kelvin. */
     val colorTemperature: Float get() = option(CAP_PROP_WB_TEMPERATURE)
 
+    /** Width of the frames delivered by the grabber, or -1 when the backend does not report it. */
+    val captureWidth: Int get() = option(CAP_PROP_FRAME_WIDTH).toInt()
+
+    /** Height of the frames delivered by the grabber, or -1 when the backend does not report it. */
+    val captureHeight: Int get() = option(CAP_PROP_FRAME_HEIGHT).toInt()
+
     val isAutoFocusEnabled: Boolean get() = option(CAP_PROP_AUTOFOCUS) >= 0.5
 
     val isAutoWhiteBalanceEnabled: Boolean get() = option(CAP_PROP_AUTO_WB) >= 0.5
@@ -119,6 +127,16 @@ class JvmCameraDevice internal constructor(
 
     /** Switches CAP_PROP_AUTOFOCUS; returns `false` when the backend rejected the change. */
     fun setAutoFocus(enabled: Boolean): Boolean = write(CAP_PROP_AUTOFOCUS, if (enabled) 1.0 else 0.0)
+
+    /**
+     * Requests a different grabber frame size for still captures. OpenCV backends expose this
+     * through `CAP_PROP_FRAME_WIDTH`/`CAP_PROP_FRAME_HEIGHT`; support and the accepted sizes
+     * vary by driver, and changing them also affects preview and analysis frames.
+     * Returns `true` only when the backend reads back both requested dimensions.
+     */
+    fun setCaptureResolution(width: Int, height: Int): Boolean =
+        write(CAP_PROP_FRAME_WIDTH, width.toDouble()) &&
+            write(CAP_PROP_FRAME_HEIGHT, height.toDouble())
 
     /** Sets the raw CAP_PROP_FOCUS value; returns the value read back from the backend. */
     fun setFocus(value: Float): Float {

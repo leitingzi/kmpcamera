@@ -19,6 +19,7 @@ dependencies:
   # CapturedPhoto exposes Compose ImageBitmap, so compose.ui must be on the classpath.
   - $compose.runtime
   - $compose.ui
+  - $compose.material3
   - $libs.kotlinx.coroutines.core
   # runTest for suspending camera-controller tests on js/wasmJs/native.
   - org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0

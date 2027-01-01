@@ -5,6 +5,7 @@ import platform.AVFoundation.AVCaptureDevice
 import platform.AVFoundation.AVCaptureDevicePositionBack
 import platform.AVFoundation.AVCaptureDevicePositionFront
 import platform.AVFoundation.AVMediaTypeVideo
+import platform.AVFoundation.position
 import types.CameraDeviceInfo
 import types.CameraLens
 

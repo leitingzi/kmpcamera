@@ -15,9 +15,11 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import type.CaptureQuality
 import type.CaptureState
 import type.CapturedPhoto
 import type.PhotoCaptureCallback
+import type.PhotoResolution
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
@@ -26,6 +28,7 @@ import java.util.concurrent.Executors
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
 internal actual class PlatformCaptureController internal constructor(
     private val context: Context,
+    private val previewController: CameraPreviewController,
 ) {
     actual val state: StateFlow<CaptureState>
         field = MutableStateFlow(CaptureState())
@@ -39,6 +42,7 @@ internal actual class PlatformCaptureController internal constructor(
     private var mirrorPreview: Boolean = false
     private var frontFacing: Boolean = false
     private var callback: PhotoCaptureCallback? = null
+    private var captureQuality: CaptureQuality = CaptureQuality.Standard
     private var released = false
     private var executorShutdown = false
 
@@ -51,15 +55,38 @@ internal actual class PlatformCaptureController internal constructor(
         }
 
         this.imageCapture = imageCapture
+        if (imageCapture != null) {
+            // A camera rebind resets the use case; replay the requested still resolution.
+            previewController.setHighResCaptureEnabled(captureQuality == CaptureQuality.HighResolution)
+        }
         state.value = state.value.copy(
             isAvailable = imageCapture != null,
             isCapturing = if (imageCapture == null) false else state.value.isCapturing,
+            isHighResSupported = imageCapture != null,
+            captureQuality = captureQuality,
+            targetResolution = imageCapture?.captureResolution(),
         )
 
         if (imageCapture == null) {
             CameraLogger.warn("Capture unavailable: no bound camera")
         } else {
-            CameraLogger.info("Capture controller attached")
+            CameraLogger.info("Capture controller attached: ${state.value.targetResolution?.displayName ?: "unknown size"}")
+        }
+    }
+
+    /**
+     * CameraX accepts the capture mode and resolution selector only when building the use case,
+     * so switching quality rebinds the camera session. [attach] is invoked again with the new
+     * [ImageCapture], which refreshes [CaptureState.targetResolution].
+     */
+    actual fun setCaptureQuality(quality: CaptureQuality) {
+        if (quality == captureQuality && state.value.captureQuality == quality) return
+        captureQuality = quality
+        state.value = state.value.copy(captureQuality = quality)
+        try {
+            previewController.setHighResCaptureEnabled(quality == CaptureQuality.HighResolution)
+        } catch (throwable: Throwable) {
+            CameraLogger.error("Failed to set capture quality: ${throwable.message}", throwable)
         }
     }
 
@@ -90,15 +117,16 @@ internal actual class PlatformCaptureController internal constructor(
             return
         }
 
-        CameraLogger.info("Capturing photo")
+        CameraLogger.info("Capturing photo${if (current.isHighResEnabled) " (high resolution)" else ""}")
         state.value = current.copy(isCapturing = true)
 
         try {
             val mirrored = isPhotoMirrored()
+            val jpegQuality = if (current.isHighResEnabled) 100 else 95
             val callback = object : ImageCapture.OnImageCapturedCallback() {
                 override fun onCaptureSuccess(image: ImageProxy) {
                     val photo = try {
-                        image.toCapturedPhoto(mirrored)
+                        image.toCapturedPhoto(mirrored, jpegQuality)
                     } catch (throwable: Throwable) {
                         CameraLogger.error("Failed to process captured photo: ${throwable.message}", throwable)
                         null
@@ -160,7 +188,13 @@ internal actual class PlatformCaptureController internal constructor(
     }
 }
 
-private fun ImageProxy.toCapturedPhoto(mirrored: Boolean): CapturedPhoto {
+/** Resolution CameraX selected for the bound still-capture use case, when it is known. */
+private fun ImageCapture.captureResolution(): PhotoResolution? {
+    val size = resolutionInfo?.resolution ?: return null
+    return if (size.width > 0 && size.height > 0) PhotoResolution(size.width, size.height) else null
+}
+
+private fun ImageProxy.toCapturedPhoto(mirrored: Boolean, jpegQuality: Int): CapturedPhoto {
     val bitmap = toBitmap()
     val rotation = imageInfo.rotationDegrees
 
@@ -182,7 +216,7 @@ private fun ImageProxy.toCapturedPhoto(mirrored: Boolean): CapturedPhoto {
     }
 
     val bytes = ByteArrayOutputStream().use { output ->
-        if (!transformed.compress(Bitmap.CompressFormat.JPEG, 95, output)) {
+        if (!transformed.compress(Bitmap.CompressFormat.JPEG, jpegQuality, output)) {
             throw IllegalStateException("Failed to encode captured photo")
         }
         output.toByteArray()
@@ -201,7 +235,9 @@ internal actual fun rememberPlatformCaptureController(
     previewController: CameraPreviewController,
 ): PlatformCaptureController {
     val context = LocalContext.current.applicationContext
-    val controller = remember(context) { PlatformCaptureController(context) }
+    val controller = remember(context, previewController) {
+        PlatformCaptureController(context, previewController)
+    }
 
     LaunchedEffect(previewController, controller) {
         combine(

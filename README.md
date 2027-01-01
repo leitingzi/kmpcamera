@@ -40,7 +40,7 @@ A Kotlin Multiplatform camera library. Provides a unified API for camera functio
 | Flash | ✅ | ✅ | ❌ | 🟡 |
 | **Output** | | | | |
 | Capture | ✅ | ✅ | ✅ | ✅ |
-| High-res Capture | 📝 | 📝 | 📝🟡 | 📝🟡 |
+| High-res Capture | ✅ | ✅ | 🟡 | 🟡 |
 | Video Recording | ✅ | ✅ | ✅ | ✅ |
 | Audio Recording | 📝 | 📝 | 📝 | 📝 |
 | Frame Analysis | ✅ | ✅ | ✅ | 🟡 |
@@ -88,7 +88,7 @@ kmpcamera-all = [
 1. **core**: Unified camera API and platform preview engines (`CameraPreviewScreen`, `CameraPreviewController`, `CameraEnumerator`).
 2. **permission**: Camera permission handling (`CameraPermissionInterceptor`).
 3. **controls**: Camera controls: zoom, torch, flash, focus/metering and exposure.
-4. **capture**: Photo capture with memory / device storage policy.
+4. **capture**: Photo capture (standard / high-resolution) with memory / device storage policy.
 5. **record**: Video recording (planned).
 6. **storage**: Save captured photos and persist camera settings.
 7. **analysis**: Preview frame analysis (grayscale frames, FPS, brightness).
@@ -288,6 +288,29 @@ fun CameraCapture() {
 }
 ```
 
+#### High-res Capture
+
+`CaptureQuality.HighResolution` takes stills at the largest resolution the camera supports, independently of the preview resolution. Pass it to `rememberCaptureController`, or switch at runtime with `setCaptureQuality()` / `toggleHighRes()`. `CaptureState.isHighResSupported` reports whether the current backend can deliver larger stills, and `CaptureState.targetResolution` shows the size reported for the next capture (`null` when unknown). The selection is replayed whenever the camera rebinds.
+
+```kotlin
+@Composable
+fun HighResCapture() {
+    val scope = rememberCameraPreviewScope(startConfig = CameraStartConfig(lens = CameraLens.BACK))
+    val captureController = rememberCaptureController(
+        previewController = scope.controller,
+        captureQuality = CaptureQuality.HighResolution,
+    )
+    val captureState = rememberCaptureState(captureController)
+
+    Button(
+        onClick = { captureController.toggleHighRes() },
+        enabled = captureState.isHighResSupported,
+    ) {
+        Text("High-res: ${captureState.isHighResEnabled}, ${captureState.targetResolution?.displayName ?: "Auto"}")
+    }
+}
+```
+
 ### 7. Frame Analysis
 
 Use `rememberFrameAnalysisController()` to analyze preview frames. Each frame is converted to a grayscale luminance buffer (`CameraFrame`) and delivered to a `FrameAnalyzer`; `FrameAnalysisState` keeps frame count, measured FPS and brightness metadata in sync.
@@ -328,6 +351,7 @@ fun CameraAnalysis() {
 - **Web torch:** Uses the track’s torch constraint for constant flashlight only (not photo flash). Unavailable if the capability is missing.
 - **Web exposure:** Uses the track’s `exposureCompensation` constraint (in EV). Support varies by browser and camera (mainly Chromium on Android); it stays `Unavailable` when the capability is missing. Other track constraints (zoom, torch, resolution) are preserved.
 - **Frame analysis:** Android binds an `ImageAnalysis` use case (target 640×480, `KEEP_ONLY_LATEST`); iOS adds an `AVCaptureVideoDataOutput` in 32-bit BGRA; Desktop reuses the preview `BufferedImage` frames; Web samples the preview video onto a downscaled canvas (max 480 px, up to 15 fps). Analyzer callbacks run on a platform analysis thread (main thread on Web).
+- **High-res capture:** Standard stills follow the preview / low-latency path; `CaptureQuality.HighResolution` requests the largest still the backend can deliver. Android rebuilds the CameraX `ImageCapture` use case with `CAPTURE_MODE_MAXIMIZE_QUALITY` and CameraX's default `HIGHEST_AVAILABLE_STRATEGY` (standard mode targets the preview preset; `AUTO` leaves the choice to CameraX), and exposes the bound size through `ImageCapture.resolutionInfo`. iOS switches the session to `AVCaptureSessionPresetPhoto` and restores the preview preset when disabled. Web uses MediaStream Image Capture `getPhotoCapabilities()` + `takePhoto({ imageWidth, imageHeight })` and mirrors the resulting bitmap on a canvas; browsers without `ImageCapture` fall back to a video frame. Desktop has no separate still stream, so it asks the OpenCV grabber for the largest accepted `CAP_PROP_FRAME_WIDTH`/`CAP_PROP_FRAME_HEIGHT` (3840×2160 → 1280×720), which also enlarges preview/analysis frames and depends on the driver. High-res mode additionally raises JPEG encoding quality (95→100 on Android, 0.75→0.95 on Desktop, 0.92→0.95 on Web) and may take longer to capture.
 
 ## Web Camera Test Steps (Edge Remote Debugging)
 

@@ -1,3 +1,4 @@
+import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.test.runTest
 import platform.AVFoundation.AVCaptureDevice
 import platform.AVFoundation.AVCaptureDeviceDiscoverySession
@@ -73,6 +74,7 @@ class IosCameraCapabilityTest {
         assertEquals("Camera not found: missing-camera-id", error.message)
     }
 
+    @OptIn(ExperimentalForeignApi::class)
     @Test
     fun `exposed cameras report non-empty capture formats`() {
         val devices = availableVideoDevices()

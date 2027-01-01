@@ -55,6 +55,9 @@ actual class CameraPreviewController(
     private var sessionConfig: SessionConfig? = null
     private var preview: Preview? = null
     private var mirrorPreviewValue: Boolean = false
+    private var activeStartConfig: CameraStartConfig? = null
+    private var activeCameraSelector: CameraSelector? = null
+    private var highResCaptureEnabled = false
 
     /**
      * Applies the requested mirror setting to the preview and video capture without rebinding
@@ -74,9 +77,53 @@ actual class CameraPreviewController(
         videoCapture.value?.mirrorMode = if (mirrored) MirrorMode.MIRROR_MODE_ON else MirrorMode.MIRROR_MODE_OFF
     }
 
+    /**
+     * Switches the still-capture use case between a preview-sized, low-latency capture and the
+     * highest still resolution CameraX can select ([ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY]).
+     *
+     * CameraX accepts the resolution selector and capture mode only when building the use case,
+     * so the session is rebound with a fresh [ImageCapture]. [imageCapture] emits the new use
+     * case, which makes capture/controls modules reattach and replay their settings.
+     */
+    fun setHighResCaptureEnabled(enabled: Boolean) {
+        if (highResCaptureEnabled == enabled) return
+        val provider = cameraProvider ?: return
+        val startConfig = activeStartConfig ?: return
+        val selector = activeCameraSelector ?: return
+        val preview = preview ?: return
+        val imageAnalysis = imageAnalysis.value ?: return
+        val videoCapture = videoCapture.value ?: return
+        val previous = imageCapture.value ?: return
+
+        highResCaptureEnabled = enabled
+        val flashMode = previous.flashMode
+        sessionConfig?.let { provider.unbind(it) }
+
+        try {
+            val capture = buildImageCapture(startConfig, enabled).apply { this.flashMode = flashMode }
+            val session = buildSession(startConfig, preview, capture, imageAnalysis, videoCapture)
+            sessionConfig = session
+            imageCapture.value = capture
+            camera.value = provider.bindToLifecycle(lifecycleOwner, selector, session)
+        } catch (throwable: Throwable) {
+            CameraLogger.error("Failed to switch still capture resolution: ${throwable.message}", throwable)
+            highResCaptureEnabled = !enabled
+            runCatching {
+                val session = buildSession(startConfig, preview, previous, imageAnalysis, videoCapture)
+                sessionConfig = session
+                imageCapture.value = previous
+                camera.value = provider.bindToLifecycle(lifecycleOwner, selector, session)
+            }.onFailure {
+                CameraLogger.error("Failed to restore still capture resolution: ${it.message}", it)
+            }
+        }
+    }
+
     actual suspend fun start(startConfig: CameraStartConfig) {
         val provider = ProcessCameraProvider.awaitInstance(appContext)
         cameraProvider = provider
+        activeStartConfig = startConfig
+        activeCameraSelector = resolveCameraSelector(provider, startConfig)
 
         lens.value = startConfig.cameraId?.let { cameraLensForId(appContext, it) } ?: startConfig.lens
 
@@ -108,9 +155,7 @@ actual class CameraPreviewController(
         }
         this.preview = preview
 
-        val imageCapture = ImageCapture.Builder()
-            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-            .build()
+        val imageCapture = buildImageCapture(startConfig, highResCaptureEnabled)
         this.imageCapture.value = imageCapture
 
         val imageAnalysis = ImageAnalysis.Builder()
@@ -140,7 +185,55 @@ actual class CameraPreviewController(
             .build()
         this.videoCapture.value = videoCapture
 
-        val session = SessionConfig.Builder(preview, imageCapture, imageAnalysis, videoCapture).apply {
+        val session = buildSession(startConfig, preview, imageCapture, imageAnalysis, videoCapture)
+        val selector = activeCameraSelector ?: return
+
+        sessionConfig = session
+        camera.value = provider.bindToLifecycle(lifecycleOwner, selector, session)
+    }
+
+    /**
+     * Standard captures target the preview resolution for low latency; high-resolution captures
+     * leave the selector unset so CameraX uses its default `HIGHEST_AVAILABLE_STRATEGY`.
+     * `PreviewResolution.AUTO` delegates the standard choice to the platform as well.
+     */
+    private fun buildImageCapture(startConfig: CameraStartConfig, highRes: Boolean): ImageCapture =
+        ImageCapture.Builder()
+            .setCaptureMode(
+                if (highRes) {
+                    ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
+                } else {
+                    ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
+                }
+            )
+            .apply {
+                if (!highRes) {
+                    val width = startConfig.previewResolution.width
+                    val height = startConfig.previewResolution.height
+                    if (width != null && height != null) {
+                        setResolutionSelector(
+                            ResolutionSelector.Builder()
+                                .setResolutionStrategy(
+                                    ResolutionStrategy(
+                                        Size(width, height),
+                                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                                    )
+                                )
+                                .build()
+                        )
+                    }
+                }
+            }
+            .build()
+
+    private fun buildSession(
+        startConfig: CameraStartConfig,
+        preview: Preview,
+        imageCapture: ImageCapture,
+        imageAnalysis: ImageAnalysis,
+        videoCapture: VideoCapture<Recorder>,
+    ): SessionConfig =
+        SessionConfig.Builder(preview, imageCapture, imageAnalysis, videoCapture).apply {
             camera2Interop {
                 setCaptureRequestOption(
                     key = CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
@@ -148,12 +241,6 @@ actual class CameraPreviewController(
                 )
             }
         }.build()
-
-        val selector = resolveCameraSelector(provider, startConfig)
-
-        sessionConfig = session
-        camera.value = provider.bindToLifecycle(lifecycleOwner, selector, session)
-    }
 
     private fun resolveCameraSelector(
         provider: ProcessCameraProvider,
@@ -179,6 +266,8 @@ actual class CameraPreviewController(
         sessionConfig?.let { cameraProvider?.unbind(it) }
         sessionConfig = null
         cameraProvider = null
+        activeStartConfig = null
+        activeCameraSelector = null
         preview = null
         camera.value = null
         imageCapture.value = null

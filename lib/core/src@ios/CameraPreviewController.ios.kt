@@ -42,10 +42,32 @@ actual class CameraPreviewController {
         field = MutableStateFlow(false)
 
     private var currentSession: AVCaptureSession? = null
+    private var previewSessionPreset: AVCaptureSessionPreset? = null
 
     /** Records the preview mirror setting so capture/record modules can follow it. */
     fun setMirrorPreview(mirrored: Boolean) {
         mirrorPreview.value = mirrored
+    }
+
+    /**
+     * Switches the session to `AVCaptureSessionPresetPhoto` so `AVCapturePhotoOutput` delivers
+     * full-sensor stills instead of preview-sized ones, and restores the preview preset when
+     * disabled. The photo output is shared with the capture module, which keeps the flash and
+     * mirroring settings in sync across the preset change.
+     */
+    fun setHighResCaptureEnabled(enabled: Boolean) {
+        val session = currentSession ?: return
+        val preset = if (enabled) AVCaptureSessionPresetPhoto else previewSessionPreset ?: return
+        if (session.sessionPreset == preset) return
+
+        session.beginConfiguration()
+        try {
+            if (session.canSetSessionPreset(preset)) {
+                session.sessionPreset = preset
+            }
+        } finally {
+            session.commitConfiguration()
+        }
     }
 
     actual suspend fun start(startConfig: CameraStartConfig) = withContext(Dispatchers.Default) {
@@ -117,6 +139,7 @@ actual class CameraPreviewController {
             if (canSetSessionPreset(targetPreset)) {
                 sessionPreset = targetPreset
             }
+            previewSessionPreset = sessionPreset
 
             commitConfiguration()
             startRunning()
@@ -133,6 +156,7 @@ actual class CameraPreviewController {
     actual fun stop() {
         val session = currentSession ?: return
         currentSession = null
+        previewSessionPreset = null
         sessions.value = null
         devices.value = null
         photoOutput.value = null

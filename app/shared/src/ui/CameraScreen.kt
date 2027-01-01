@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import org.example.kmpcamera.getPlatform
+import rememberCameraEnumerator
 import rememberCameraPreviewScope
 import rememberCameraSettingsStore
 import rememberCaptureController
@@ -126,6 +127,7 @@ import type.TorchState
 import type.VideoRecordCallback
 import type.VideoSaveState
 import type.ZoomState
+import types.CameraDeviceInfo
 import types.CameraLens
 import types.CameraPreviewState
 import types.CameraStartConfig
@@ -151,6 +153,7 @@ private enum class CameraFeaturePage(val label: String) {
 /** Mutable test-only settings that are not persisted by the library. */
 private data class CameraTestConfig(
     val previewFps: IntRange = 15..24,
+    val cameraId: String? = null,
     val storageMode: CaptureStorageMode = CaptureStorageMode.Device,
     val storageTarget: PhotoStorageTarget = PhotoStorageTarget.AppInternal,
     val recordStorageMode: RecordStorageMode = RecordStorageMode.MemoryOnly,
@@ -211,17 +214,32 @@ fun CameraPreview() {
     var config by remember { mutableStateOf(CameraTestConfig()) }
     var logLevel by remember { mutableStateOf(CameraLogger.level) }
 
+    val enumerator = rememberCameraEnumerator()
+    var cameras by remember { mutableStateOf(emptyList<CameraDeviceInfo>()) }
+    var enumerationVersion by remember { mutableStateOf(0) }
+
+    LaunchedEffect(enumerator, enumerationVersion) {
+        cameras = try {
+            enumerator.enumerate()
+        } catch (t: Throwable) {
+            CameraLogger.warn("Camera enumeration failed: ${t.message}", t)
+            emptyList()
+        }
+    }
+
     val startConfig = remember(
         lens,
         settings.previewResolution,
         settings.mirrorPreview,
         config.previewFps,
+        config.cameraId,
     ) {
         CameraStartConfig(
             lens = lens,
             previewFps = config.previewFps,
             previewResolution = settings.previewResolution,
             mirrorPreview = settings.mirrorPreview,
+            cameraId = config.cameraId,
         )
     }
     val camera = rememberCameraPreviewScope(startConfig = startConfig)
@@ -332,6 +350,17 @@ fun CameraPreview() {
     )
     val onSwitchLens = {
         lens = if (lens == CameraLens.BACK) CameraLens.FRONT else CameraLens.BACK
+        config = config.copy(cameraId = null)
+    }
+    val onRefreshCameras = { enumerationVersion += 1 }
+    val onSelectCamera: (CameraDeviceInfo) -> Unit = { device ->
+        device.lens?.let { lens = it }
+        config = config.copy(cameraId = device.id)
+        session.camera.setCamera(device)
+    }
+    val onClearCameraSelection = {
+        config = config.copy(cameraId = null)
+        session.camera.setCameraId(null)
     }
 
     CameraPreviewLayout(
@@ -358,6 +387,10 @@ fun CameraPreview() {
                 states = states,
                 config = config,
                 onConfigChange = { config = it },
+                cameras = cameras,
+                onRefreshCameras = onRefreshCameras,
+                onSelectCamera = onSelectCamera,
+                onClearCameraSelection = onClearCameraSelection,
                 logLevel = logLevel,
                 onLogLevelChange = { level ->
                     logLevel = level
@@ -532,6 +565,10 @@ private fun CameraFeaturePanel(
     states: CameraTestStates,
     config: CameraTestConfig,
     onConfigChange: (CameraTestConfig) -> Unit,
+    cameras: List<CameraDeviceInfo>,
+    onRefreshCameras: () -> Unit,
+    onSelectCamera: (CameraDeviceInfo) -> Unit,
+    onClearCameraSelection: () -> Unit,
     logLevel: LogLevel,
     onLogLevelChange: (LogLevel) -> Unit,
     zoomSliderState: SliderState,
@@ -591,6 +628,10 @@ private fun CameraFeaturePanel(
                         states = states,
                         config = config,
                         onConfigChange = onConfigChange,
+                        cameras = cameras,
+                        onRefreshCameras = onRefreshCameras,
+                        onSelectCamera = onSelectCamera,
+                        onClearCameraSelection = onClearCameraSelection,
                         onSwitchLens = onSwitchLens,
                         onStart = onStart,
                         onStop = onStop,
@@ -647,6 +688,10 @@ private fun PreviewFeaturePage(
     states: CameraTestStates,
     config: CameraTestConfig,
     onConfigChange: (CameraTestConfig) -> Unit,
+    cameras: List<CameraDeviceInfo>,
+    onRefreshCameras: () -> Unit,
+    onSelectCamera: (CameraDeviceInfo) -> Unit,
+    onClearCameraSelection: () -> Unit,
     onSwitchLens: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
@@ -654,6 +699,7 @@ private fun PreviewFeaturePage(
     FeatureSection("Preview session") {
         FeatureRow("Preview", cameraPreviewStateLabel(states.cameraState.previewState))
         FeatureRow("Lens", states.cameraState.lens.name)
+        FeatureRow("Camera ID", states.cameraState.cameraId ?: "Auto (by lens)")
         FeatureRow("Resolution", states.cameraState.previewResolution.displayName)
         FeatureRow("Mirror", states.cameraState.mirrorPreview.toString())
         Row(
@@ -691,6 +737,44 @@ private fun PreviewFeaturePage(
         )
     }
 
+    FeatureSection("Camera enumeration") {
+        Text(
+            text = "Select a specific device by platform ID, or fall back to lens-based selection.",
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.6f),
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FeatureActionButton("Refresh", onClick = onRefreshCameras)
+            FeatureActionButton(
+                "Auto (by lens)",
+                onClick = onClearCameraSelection,
+                highlighted = states.cameraState.cameraId == null,
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        if (cameras.isEmpty()) {
+            Text(
+                text = "No cameras enumerated",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.6f),
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                cameras.forEach { device ->
+                    CameraDeviceItem(
+                        device = device,
+                        selected = states.cameraState.cameraId == device.id,
+                        onClick = { onSelectCamera(device) },
+                    )
+                }
+            }
+        }
+    }
+
     FeatureSection("Scope API (runtime, not persisted)") {
         Text(
             text = "Direct scope calls are replaced by the next persisted settings change.",
@@ -711,6 +795,56 @@ private fun PreviewFeaturePage(
                 session.camera.setMirrorPreview(!states.cameraState.mirrorPreview)
             }
             FeatureActionButton("Reload settings", onClick = session.settingsStore::reload)
+        }
+    }
+}
+
+@Composable
+private fun CameraDeviceItem(
+    device: CameraDeviceInfo,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(
+                if (selected) CameraAccent.copy(alpha = 0.2f)
+                else Color.White.copy(alpha = 0.08f)
+            )
+            .border(
+                width = 1.dp,
+                color = if (selected) CameraAccent else Color.White.copy(alpha = 0.15f),
+                shape = RoundedCornerShape(8.dp),
+            )
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = device.displayName.ifBlank { "Camera ${device.id}" },
+                style = MaterialTheme.typography.labelMedium,
+                color = if (selected) CameraAccent else Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "${device.lens?.name ?: "Unknown lens"} · ${device.id}",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.6f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (selected) {
+            Icon(
+                imageVector = Icons.Filled.Check,
+                contentDescription = "Selected camera",
+                tint = CameraAccent,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }

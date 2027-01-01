@@ -19,18 +19,22 @@ import platform.darwin.NSObject
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 import platform.posix.memcpy
+import type.CaptureQuality
 import type.CaptureState
 import type.CapturedPhoto
 import type.PhotoCaptureCallback
 
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
-internal actual class PlatformCaptureController internal constructor() {
+internal actual class PlatformCaptureController internal constructor(
+    private val previewController: CameraPreviewController,
+) {
     actual val state: StateFlow<CaptureState>
         field = MutableStateFlow(CaptureState())
 
     private var photoOutput: AVCapturePhotoOutput? = null
     private var callback: PhotoCaptureCallback? = null
     private var pendingDelegate: PhotoCaptureDelegate? = null
+    private var captureQuality: CaptureQuality = CaptureQuality.Standard
 
     /** Binds to the photo output attached to the preview session. */
     fun attach(output: AVCapturePhotoOutput?, mirrorPreview: Boolean) {
@@ -41,9 +45,15 @@ internal actual class PlatformCaptureController internal constructor() {
 
         this.photoOutput = output
         applyMirror(output, mirrorPreview)
+        if (output != null) {
+            // A restarted session falls back to the preview preset; replay the still quality.
+            previewController.setHighResCaptureEnabled(captureQuality == CaptureQuality.HighResolution)
+        }
         state.value = state.value.copy(
             isAvailable = output != null,
             isCapturing = output != null && state.value.isCapturing,
+            isHighResSupported = output != null,
+            captureQuality = captureQuality,
         )
 
         if (output == null) {
@@ -51,6 +61,18 @@ internal actual class PlatformCaptureController internal constructor() {
         } else {
             CameraLogger.info("Capture controller attached")
         }
+    }
+
+    /**
+     * `AVCaptureSessionPresetPhoto` makes the shared photo output deliver full-sensor stills
+     * instead of preview-sized ones. The session preset is owned by [previewController]; the
+     * photo output itself is untouched, so flash/mirror settings stay applied.
+     */
+    actual fun setCaptureQuality(quality: CaptureQuality) {
+        if (quality == captureQuality && state.value.captureQuality == quality) return
+        captureQuality = quality
+        state.value = state.value.copy(captureQuality = quality)
+        previewController.setHighResCaptureEnabled(quality == CaptureQuality.HighResolution)
     }
 
     /**
@@ -80,7 +102,7 @@ internal actual class PlatformCaptureController internal constructor() {
             return
         }
 
-        CameraLogger.info("Capturing photo")
+        CameraLogger.info("Capturing photo${if (current.isHighResEnabled) " (high resolution)" else ""}")
         state.value = current.copy(isCapturing = true)
 
         val settings = AVCapturePhotoSettings.photoSettingsWithFormat(
@@ -205,7 +227,7 @@ private fun NSData.toByteArray(): ByteArray {
 internal actual fun rememberPlatformCaptureController(
     previewController: CameraPreviewController,
 ): PlatformCaptureController {
-    val controller = remember { PlatformCaptureController() }
+    val controller = remember(previewController) { PlatformCaptureController(previewController) }
 
     LaunchedEffect(previewController, controller) {
         combine(previewController.photoOutput, previewController.mirrorPreview) { output, mirror ->
