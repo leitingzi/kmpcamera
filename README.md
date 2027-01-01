@@ -32,7 +32,7 @@ A Kotlin Multiplatform camera library. Provides a unified API for camera functio
 | Torch | ✅ | ✅ | 🟡 | 🟡 |
 | Zoom | ✅ | ✅ | 🟡 | 🟡 |
 | Exposure | ✅ | ✅ | 🟡 | 🟡 |
-| Focus & Metering | 📝 | 📝 | 📝🟡 | 📝🟡 |
+| Focus & Metering | ✅ | ✅ | ❌ | ❌ |
 | Manual Focus | 📝 | 📝 | 📝🟡 | 📝🟡 |
 | Manual Exposure | 📝 | 📝 | 📝🟡 | 📝🟡 |
 | ISO | 📝 | 📝 | 📝🟡 | 📝🟡 |
@@ -160,6 +160,27 @@ fun CameraPreview() {
 }
 ```
 
+Use `rememberFocusMeteringController()` to focus and meter at a normalized preview point (`0f..1f`, top-left origin). `resetFocusAndMetering()` restores the default continuous auto configuration. When the bound camera does not support it, `state.isAvailable` is `false` and calls are ignored.
+
+```kotlin
+@Composable
+fun CameraFocus() {
+    val scope = rememberCameraPreviewScope(startConfig = CameraStartConfig(lens = CameraLens.BACK))
+    val focusController = rememberFocusMeteringController(previewController = scope.controller)
+    val focusState by rememberFocusMeteringState(focusController)
+
+    CameraPreviewScreen(scope = scope, modifier = Modifier.fillMaxSize())
+
+    // Call from a tap gesture on the preview using normalized coordinates.
+    Button(
+        onClick = { focusController.focusAndMeterAt(x = 0.5f, y = 0.5f) },
+        enabled = focusState.isAvailable,
+    ) {
+        Text("Focus & meter")
+    }
+}
+```
+
 ### 5. Capture
 
 Use `rememberCaptureController()` to take photos. `CaptureStoragePolicy` controls whether captured photos stay in memory only (`CaptureStorageMode.MemoryOnly`) or are also saved to the device (`CaptureStorageMode.Device`).
@@ -225,6 +246,7 @@ fun CameraAnalysis() {
 
 ## Notes
 
+- **Focus & metering:** Android uses CameraX `FocusMeteringAction` (`FLAG_AF`/`FLAG_AE`/`FLAG_AWB`); iOS sets `focusPointOfInterest`/`exposurePointOfInterest` with auto focus/exposure modes. The normalized point is relative to the displayed preview (top-left origin); values are clamped to `0f..1f`. Desktop and Web stay `Unavailable` because JavaCV/OpenCV frame grabbers and browser Image Capture tracks do not expose focus/metering point control.
 - **Desktop preview:** Uses JavaCV (`OpenCVFrameGrabber`). `BACK` prefers the first camera, `FRONT` prefers the second and falls back to any available camera. Zoom is applied digitally to preview frames.
 - **Desktop torch:** Works only when the OpenCV backend exposes torch control (e.g. macOS AVFoundation). On Windows/Linux it stays `Unavailable`.
 - **Desktop exposure:** Not supported. OpenCV frame grabbers expose manual exposure in backend-specific units rather than EV compensation, so the controller stays `Unavailable`.
