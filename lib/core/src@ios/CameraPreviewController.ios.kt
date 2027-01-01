@@ -49,20 +49,27 @@ actual class CameraPreviewController {
     }
 
     actual suspend fun start(startConfig: CameraStartConfig) = withContext(Dispatchers.Default) {
-        val position = when (startConfig.lens) {
-            CameraLens.BACK -> AVCaptureDevicePositionBack
-            CameraLens.FRONT -> AVCaptureDevicePositionFront
+        val device = startConfig.cameraId?.let { cameraId ->
+            AVCaptureDevice.devicesWithMediaType(AVMediaTypeVideo)
+                .filterIsInstance<AVCaptureDevice>()
+                .firstOrNull { it.uniqueID == cameraId }
+                ?: throw IllegalStateException("Camera not found: $cameraId")
+        } ?: run {
+            val position = when (startConfig.lens) {
+                CameraLens.BACK -> AVCaptureDevicePositionBack
+                CameraLens.FRONT -> AVCaptureDevicePositionFront
+            }
+
+            val discovery = AVCaptureDeviceDiscoverySession.discoverySessionWithDeviceTypes(
+                deviceTypes = listOf(AVCaptureDeviceTypeBuiltInWideAngleCamera),
+                mediaType = AVMediaTypeVideo,
+                position = position,
+            )
+
+            discovery.devices.filterIsInstance<AVCaptureDevice>().firstOrNull()
+                ?: AVCaptureDevice.defaultDeviceWithMediaType(AVMediaTypeVideo)
+                ?: throw IllegalStateException("No camera device available")
         }
-
-        val discovery = AVCaptureDeviceDiscoverySession.discoverySessionWithDeviceTypes(
-            deviceTypes = listOf(AVCaptureDeviceTypeBuiltInWideAngleCamera),
-            mediaType = AVMediaTypeVideo,
-            position = position,
-        )
-
-        val device = discovery.devices.filterIsInstance<AVCaptureDevice>().firstOrNull()
-            ?: AVCaptureDevice.defaultDeviceWithMediaType(AVMediaTypeVideo)
-            ?: throw IllegalStateException("No camera device available")
 
         device.lockForConfiguration(null)
 

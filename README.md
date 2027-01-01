@@ -18,7 +18,7 @@ A Kotlin Multiplatform camera library. Provides a unified API for camera functio
 | Feature | Android | iOS | Desktop | Web |
 |---|---|---|---|---|
 | **Camera** | | | | |
-| Camera Enumeration | 📝| 📝| 📝| 📝|
+| Camera Enumeration | ✅ | ✅ | ✅ | ✅ |
 | Camera Switch | ✅| ✅| ✅| ✅|
 | **Preview** | | | | |
 | Camera Preview | ✅ | ✅ | ✅ | ✅ |
@@ -85,7 +85,7 @@ kmpcamera-all = [
 
 #### Module Description
 
-1. **core**: Unified camera API and platform preview engines (`CameraPreviewScreen`, `CameraPreviewController`).
+1. **core**: Unified camera API and platform preview engines (`CameraPreviewScreen`, `CameraPreviewController`, `CameraEnumerator`).
 2. **permission**: Camera permission handling (`CameraPermissionInterceptor`).
 3. **controls**: Camera controls: zoom, torch, flash, focus/metering and exposure.
 4. **capture**: Photo capture with memory / device storage policy.
@@ -175,7 +175,36 @@ fun CameraScreen() {
 }
 ```
 
-### 4. Camera Control
+### 4. Camera Enumeration
+
+Use `rememberCameraEnumerator()` to list the camera devices available on the current platform.
+Each `CameraDeviceInfo` carries a platform `id`, a `displayName`, and an optional `lens` (null when
+the platform does not report a facing direction). Pass the `id` to `CameraStartConfig.cameraId` or
+call `CameraPreviewScope.setCamera(device)` to open that exact camera; `setLens()` and
+`setCameraId(null)` return to lens-based selection.
+
+```kotlin
+@Composable
+fun CameraDevicePicker() {
+    val enumerator = rememberCameraEnumerator()
+    var cameras by remember { mutableStateOf(emptyList<CameraDeviceInfo>()) }
+
+    LaunchedEffect(enumerator) {
+        cameras = enumerator.enumerate()
+    }
+
+    val scope = rememberCameraPreviewScope()
+    CameraPreviewScreen(scope = scope, modifier = Modifier.fillMaxSize())
+
+    cameras.forEach { camera ->
+        Button(onClick = { scope.setCamera(camera) }) {
+            Text("${camera.displayName} (${camera.id})")
+        }
+    }
+}
+```
+
+### 5. Camera Control
 
 Use `rememberZoomController()` to control camera zoom. The usage method for the other controllers is the same.
 
@@ -221,7 +250,7 @@ fun CameraFocus() {
 }
 ```
 
-### 5. Capture
+### 6. Capture
 
 Use `rememberCaptureController()` to take photos. `CaptureStoragePolicy` controls whether captured photos stay in memory only (`CaptureStorageMode.MemoryOnly`) or are also saved to the device (`CaptureStorageMode.Device`).
 
@@ -259,7 +288,7 @@ fun CameraCapture() {
 }
 ```
 
-### 6. Frame Analysis
+### 7. Frame Analysis
 
 Use `rememberFrameAnalysisController()` to analyze preview frames. Each frame is converted to a grayscale luminance buffer (`CameraFrame`) and delivered to a `FrameAnalyzer`; `FrameAnalysisState` keeps frame count, measured FPS and brightness metadata in sync.
 
@@ -286,6 +315,7 @@ fun CameraAnalysis() {
 
 ## Notes
 
+- **Camera enumeration:** Android uses Camera2 camera IDs (`CameraManager.cameraIdList`) and CameraX `Camera2Interop` for device selection; iOS uses `AVCaptureDevice.uniqueID`; Desktop probes OpenCV camera indices `0..4` (`BACK` prefers index 0, `FRONT` prefers index 1); Web uses `MediaDevices.enumerateDevices()` `deviceId` with exact device constraints. Web labels are empty until camera permission is granted, and placeholder entries with a blank `deviceId` are omitted. `CameraDeviceInfo.lens` is `null` when the platform cannot report a facing direction (external cameras, Web).
 - **Focus & metering:** Android uses CameraX `FocusMeteringAction` (`FLAG_AF`/`FLAG_AE`/`FLAG_AWB`); iOS sets `focusPointOfInterest`/`exposurePointOfInterest` with auto focus/exposure modes. The normalized point is relative to the displayed preview (top-left origin); values are clamped to `0f..1f`. Desktop and Web stay `Unavailable` because JavaCV/OpenCV frame grabbers and browser Image Capture tracks do not expose focus/metering point control.
 - **Desktop preview:** Uses JavaCV (`OpenCVFrameGrabber`). `BACK` prefers the first camera, `FRONT` prefers the second and falls back to any available camera. Zoom is applied digitally to preview frames.
 - **Desktop torch:** Works only when the OpenCV backend exposes torch control (e.g. macOS AVFoundation). On Windows/Linux it stays `Unavailable`.

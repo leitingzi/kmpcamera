@@ -68,12 +68,17 @@ actual class CameraPreviewController {
     actual suspend fun start(startConfig: CameraStartConfig) {
         previewFpsRange = startConfig.previewFps
 
-        val facing = when (startConfig.lens) {
-            CameraLens.BACK -> "environment"
-            CameraLens.FRONT -> "user"
-        }
-        val constraints = cameraConstraints(
-            facing = facing,
+        val constraints = startConfig.cameraId?.let { cameraId ->
+            cameraConstraintsForDevice(
+                deviceId = cameraId,
+                fps = previewFpsRange.last,
+                resolution = startConfig.previewResolution,
+            )
+        } ?: cameraConstraints(
+            facing = when (startConfig.lens) {
+                CameraLens.BACK -> "environment"
+                CameraLens.FRONT -> "user"
+            },
             fps = previewFpsRange.last,
             resolution = startConfig.previewResolution,
         )
@@ -162,6 +167,25 @@ private fun cameraConstraints(
 @JsFun("(facing, fps, width, height) => ({ video: { facingMode: { ideal: facing }, frameRate: { ideal: fps, max: fps }, ...(width && height ? { width: { ideal: width }, height: { ideal: height } } : {}) }, audio: false })")
 private external fun cameraConstraintsJs(
     facing: String,
+    fps: Int,
+    width: Int?,
+    height: Int?,
+): MediaStreamConstraints
+
+private fun cameraConstraintsForDevice(
+    deviceId: String,
+    fps: Int,
+    resolution: PreviewResolution,
+): MediaStreamConstraints = cameraConstraintsForDeviceJs(
+    deviceId,
+    fps,
+    resolution.width,
+    resolution.height,
+)
+
+@JsFun("(deviceId, fps, width, height) => ({ video: { deviceId: { exact: deviceId }, frameRate: { ideal: fps, max: fps }, ...(width && height ? { width: { ideal: width }, height: { ideal: height } } : {}) }, audio: false })")
+private external fun cameraConstraintsForDeviceJs(
+    deviceId: String,
     fps: Int,
     width: Int?,
     height: Int?,

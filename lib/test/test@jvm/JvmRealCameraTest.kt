@@ -94,4 +94,53 @@ class JvmRealCameraTest {
             controller.stop()
         }
     }
+
+    @Test
+    fun `enumerate returns every probed camera index`() = runBlocking {
+        val expected = (0..4).filter { index ->
+            val capture = VideoCapture(index)
+            try {
+                capture.isOpened()
+            } finally {
+                try {
+                    capture.release()
+                } catch (_: Throwable) {
+                    // Ignore cleanup errors while probing.
+                }
+            }
+        }
+
+        val cameras = CameraEnumerator().enumerate()
+
+        assertEquals(expected, cameras.map { it.id.toInt() })
+        cameras.forEach { assertEquals("Camera ${it.id}", it.displayName) }
+        assertEquals(CameraLens.BACK, cameras.firstOrNull()?.lens)
+        if (cameras.size > 1) {
+            assertEquals(CameraLens.FRONT, cameras[1].lens)
+        }
+    }
+
+    @Test
+    fun `start with enumerated cameraId binds that camera`() = runBlocking {
+        val camera = CameraEnumerator().enumerate().firstOrNull()
+        assumeTrue(camera != null) { "No webcam attached to this machine; run on a desktop with a camera" }
+
+        val controller = CameraPreviewController()
+        try {
+            controller.start(CameraStartConfig(cameraId = camera!!.id))
+            assertEquals(camera.id.toInt(), controller.camera.value?.index)
+        } finally {
+            controller.stop()
+        }
+    }
+
+    @Test
+    fun `start with unknown cameraId fails with camera not found`() = runBlocking {
+        val controller = CameraPreviewController()
+
+        val error = assertFailsWith<IllegalStateException> {
+            controller.start(CameraStartConfig(cameraId = "99"))
+        }
+        assertEquals("Camera not found: 99", error.message)
+    }
 }

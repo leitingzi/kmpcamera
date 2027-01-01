@@ -22,6 +22,8 @@ dependencies:
   - $libs.kotlinx.coroutines.core
   # runTest for suspending camera-controller tests on js/wasmJs/native.
   - org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0
+  # CameraPreviewViewModel extends androidx.lifecycle.ViewModel; @platform deps are not exported.
+  - $libs.androidx.lifecycle.viewmodel.compose
 
 dependencies@android:
   # Robolectric fake Camera2 devices (ShadowCameraManager/ShadowCameraCharacteristics)

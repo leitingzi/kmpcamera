@@ -2,7 +2,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.bytedeco.javacv.OpenCVFrameGrabber
-import org.bytedeco.opencv.opencv_videoio.VideoCapture
 import types.CameraLens
 import types.CameraStartConfig
 import types.PreviewResolution
@@ -39,7 +38,11 @@ actual class CameraPreviewController {
         stop()
 
         mirrorPreview.value = startConfig.mirrorPreview
-        val opened = openCamera(startConfig.lens, startConfig.previewResolution)
+        val opened = openCamera(
+            cameraId = startConfig.cameraId,
+            lens = startConfig.lens,
+            resolution = startConfig.previewResolution,
+        )
         device = opened
         camera.value = opened
 
@@ -64,12 +67,23 @@ actual class CameraPreviewController {
         frames.value = null
     }
 
-    private fun openCamera(lens: CameraLens, resolution: PreviewResolution): JvmCameraDevice {
+    private fun openCamera(
+        cameraId: String?,
+        lens: CameraLens,
+        resolution: PreviewResolution,
+    ): JvmCameraDevice {
+        val candidateIndices = cameraId?.let { id ->
+            val index = id.toIntOrNull()
+                ?.takeIf { it in 0 until JVM_MAX_CAMERA_INDEX }
+                ?: throw IllegalStateException("Camera not found: $id")
+            listOf(index)
+        } ?: candidateIndices(lens)
+
         var foundDevice = false
         var lastError: Throwable? = null
 
-        for (index in candidateIndices(lens)) {
-            if (!isCameraAvailable(index)) {
+        for (index in candidateIndices) {
+            if (!isJvmCameraAvailable(index)) {
                 continue
             }
             foundDevice = true
@@ -97,6 +111,9 @@ actual class CameraPreviewController {
             }
         }
 
+        if (cameraId != null) {
+            throw IllegalStateException("Camera not found: $cameraId")
+        }
         if (foundDevice && lastError != null) {
             throw IllegalStateException("Unable to open camera: ${lastError.message}", lastError)
         }
@@ -124,31 +141,10 @@ actual class CameraPreviewController {
     }
 
     private fun candidateIndices(lens: CameraLens): List<Int> {
-        val remaining = (0 until MAX_CAMERA_INDEX).filter { it != 0 && it != 1 }
+        val remaining = (0 until JVM_MAX_CAMERA_INDEX).filter { it != 0 && it != 1 }
         return when (lens) {
             CameraLens.BACK -> listOf(0, 1) + remaining
             CameraLens.FRONT -> listOf(1, 0) + remaining
         }
-    }
-
-    private fun isCameraAvailable(index: Int): Boolean {
-        var capture: VideoCapture? = null
-        return try {
-            capture = VideoCapture(index)
-            capture.isOpened()
-        } catch (throwable: Throwable) {
-            CameraLogger.debug("Camera probe failed at index $index: ${throwable.message}", throwable)
-            false
-        } finally {
-            runCatching {
-                capture?.release()
-            }.onFailure {
-                CameraLogger.debug("Ignoring camera probe release error: ${it.message}", it)
-            }
-        }
-    }
-
-    private companion object {
-        const val MAX_CAMERA_INDEX = 5
     }
 }

@@ -5,6 +5,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.StateFlow
+import types.CameraDeviceInfo
 import types.CameraLens
 import types.CameraStartConfig
 import types.CameraState
@@ -24,6 +25,8 @@ class CameraPreviewScope internal constructor(
     fun start() = viewModel.start()
     fun stop() = viewModel.stop()
     fun setLens(lens: CameraLens) = viewModel.setLens(lens)
+    fun setCamera(device: CameraDeviceInfo) = viewModel.setCamera(device)
+    fun setCameraId(cameraId: String?) = viewModel.setCameraId(cameraId)
     fun setPreviewResolution(resolution: PreviewResolution) =
         viewModel.setPreviewResolution(resolution)
     fun setMirrorPreview(mirrored: Boolean) = viewModel.setMirrorPreview(mirrored)

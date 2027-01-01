@@ -2,6 +2,7 @@ import android.content.Context
 import android.hardware.camera2.CaptureRequest
 import android.util.Range
 import android.util.Size
+import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.camera2.interop.camera2Interop
 import androidx.camera.core.*
 import androidx.camera.core.resolutionselector.ResolutionSelector
@@ -77,7 +78,7 @@ actual class CameraPreviewController(
         val provider = ProcessCameraProvider.awaitInstance(appContext)
         cameraProvider = provider
 
-        lens.value = startConfig.lens
+        lens.value = startConfig.cameraId?.let { cameraLensForId(appContext, it) } ?: startConfig.lens
 
         val resolution = startConfig.previewResolution
         val preview = Preview.Builder().apply {
@@ -148,13 +149,30 @@ actual class CameraPreviewController(
             }
         }.build()
 
-        val selector = when (startConfig.lens) {
-            CameraLens.BACK -> CameraSelector.DEFAULT_BACK_CAMERA
-            CameraLens.FRONT -> CameraSelector.DEFAULT_FRONT_CAMERA
-        }
+        val selector = resolveCameraSelector(provider, startConfig)
 
         sessionConfig = session
         camera.value = provider.bindToLifecycle(lifecycleOwner, selector, session)
+    }
+
+    private fun resolveCameraSelector(
+        provider: ProcessCameraProvider,
+        startConfig: CameraStartConfig,
+    ): CameraSelector {
+        val cameraId = startConfig.cameraId
+            ?: return when (startConfig.lens) {
+                CameraLens.BACK -> CameraSelector.DEFAULT_BACK_CAMERA
+                CameraLens.FRONT -> CameraSelector.DEFAULT_FRONT_CAMERA
+            }
+
+        if (provider.availableCameraInfos.none { info ->
+                runCatching { Camera2Interop.getCameraId(info) }.getOrNull() == cameraId
+            }
+        ) {
+            throw IllegalStateException("Camera not found: $cameraId")
+        }
+
+        return Camera2Interop.getCameraSelectorFromCameraId(cameraId)
     }
 
     actual fun stop() {

@@ -7,6 +7,8 @@ import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.runBlocking
+import types.CameraLens
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertArrayEquals
@@ -116,5 +118,34 @@ class FakeCamera2DeviceTest {
 
         shadowCameraManager().removeCamera("1")
         assertArrayEquals(arrayOf("0"), cameraManager().cameraIdList)
+    }
+
+    @Test
+    fun `camera enumerator lists fake cameras with facing and display names`() = runBlocking {
+        addFakeCamera("0", CameraMetadata.LENS_FACING_BACK, sensorOrientation = 90)
+        addFakeCamera("1", CameraMetadata.LENS_FACING_FRONT, sensorOrientation = 270)
+        addFakeCamera("2", CameraMetadata.LENS_FACING_EXTERNAL, sensorOrientation = 0)
+
+        val cameras = CameraEnumerator(RuntimeEnvironment.getApplication()).enumerate()
+
+        assertEquals(3, cameras.size)
+        assertEquals(listOf("0", "1", "2"), cameras.map { it.id })
+        assertEquals(listOf(CameraLens.BACK, CameraLens.FRONT, null), cameras.map { it.lens })
+        assertEquals(
+            listOf("Back camera (0)", "Front camera (1)", "Camera 2"),
+            cameras.map { it.displayName },
+        )
+    }
+
+    @Test
+    fun `camera enumerator reflects removed fake cameras`() = runBlocking {
+        addFakeCamera("0", CameraMetadata.LENS_FACING_BACK, sensorOrientation = 90)
+        addFakeCamera("1", CameraMetadata.LENS_FACING_FRONT, sensorOrientation = 270)
+        val enumerator = CameraEnumerator(RuntimeEnvironment.getApplication())
+
+        assertEquals(2, enumerator.enumerate().size)
+
+        shadowCameraManager().removeCamera("1")
+        assertEquals(listOf("0"), enumerator.enumerate().map { it.id })
     }
 }

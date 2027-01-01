@@ -48,4 +48,17 @@ class CameraStartConfigTest {
     fun fpsMaximumOf240IsAccepted() {
         assertEquals(15..240, CameraStartConfig(previewFps = IntRange(15, 240)).previewFps)
     }
+
+    @Test
+    fun cameraIdIsAccepted() {
+        assertEquals("cam-1", CameraStartConfig(cameraId = "cam-1").cameraId)
+    }
+
+    @Test
+    fun blankCameraIdIsRejected() {
+        val failure = assertFailsWith<IllegalArgumentException> {
+            CameraStartConfig(cameraId = "  ")
+        }
+        assertTrue("blank" in failure.message.orEmpty())
+    }
 }

@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import types.CameraDeviceInfo
 import types.CameraLens
 import types.CameraPreviewState
 import types.CameraStartConfig
@@ -21,6 +22,7 @@ class CameraPreviewViewModel(
                 lens = initialConfig.lens,
                 previewResolution = initialConfig.previewResolution,
                 mirrorPreview = initialConfig.mirrorPreview,
+                cameraId = initialConfig.cameraId,
             )
         )
 
@@ -81,6 +83,7 @@ class CameraPreviewViewModel(
                 lens = startConfig.lens,
                 previewResolution = startConfig.previewResolution,
                 mirrorPreview = startConfig.mirrorPreview,
+                cameraId = startConfig.cameraId,
             )
         }
 
@@ -88,7 +91,8 @@ class CameraPreviewViewModel(
 
         val requiresRestart = previousConfig.lens != startConfig.lens ||
             previousConfig.previewFps != startConfig.previewFps ||
-            previousConfig.previewResolution != startConfig.previewResolution
+            previousConfig.previewResolution != startConfig.previewResolution ||
+            previousConfig.cameraId != startConfig.cameraId
 
         if (requiresRestart && previewJob?.isActive == true) {
             stopInternal()
@@ -116,6 +120,7 @@ class CameraPreviewViewModel(
                 lens = config.lens,
                 previewResolution = config.previewResolution,
                 mirrorPreview = config.mirrorPreview,
+                cameraId = config.cameraId,
             )
         }
 
@@ -197,23 +202,53 @@ class CameraPreviewViewModel(
         previewJob = null
     }
 
+    /** Selects a camera by lens, clearing any specific [CameraStartConfig.cameraId] selection. */
     fun setLens(lens: CameraLens) {
-        val previousLens = state.value.lens
-        if (previousLens == lens) {
+        if (state.value.lens == lens && startConfig.cameraId == null) {
             CameraLogger.debug("Lens unchanged: $lens")
             return
         }
 
-        startConfig = startConfig.copy(lens = lens)
+        CameraLogger.info("Switching lens: ${state.value.lens} -> $lens")
+        applyCameraSelection(startConfig.copy(lens = lens, cameraId = null))
+    }
+
+    /** Selects a specific enumerated camera, keeping its lens hint for facing-dependent behavior. */
+    fun setCamera(device: CameraDeviceInfo) {
+        applyCameraSelection(
+            startConfig.copy(
+                cameraId = device.id,
+                lens = device.lens ?: startConfig.lens,
+            )
+        )
+    }
+
+    /** Selects a camera by platform ID, or clears the selection when null so [lens] applies. */
+    fun setCameraId(cameraId: String?) {
+        if (startConfig.cameraId == cameraId) {
+            CameraLogger.debug("Camera ID unchanged: $cameraId")
+            return
+        }
+        applyCameraSelection(startConfig.copy(cameraId = cameraId))
+    }
+
+    private fun applyCameraSelection(config: CameraStartConfig) {
+        val previous = startConfig
+        this.startConfig = config
 
         updateState {
-            copy(lens = lens)
+            copy(lens = config.lens, cameraId = config.cameraId)
         }
 
-        CameraLogger.info("Switching lens: $previousLens -> $lens")
+        CameraLogger.info("Selecting camera: id=${config.cameraId}, lens=${config.lens}")
 
-        val wasRunning = previewJob?.isActive == true
-        if (wasRunning) {
+        if (previous.cameraId != config.cameraId || previous.lens != config.lens) {
+            restartPreviewIfRunning()
+        }
+    }
+
+    private fun restartPreviewIfRunning() {
+        if (previewJob?.isActive == true) {
             stopInternal()
             start()
         }

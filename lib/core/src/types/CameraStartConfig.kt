@@ -6,10 +6,24 @@ data class CameraStartConfig(
     val previewResolution: PreviewResolution = PreviewResolution.DEFAULT,
     /** Whether the preview is horizontally mirrored. Defaults to forward (not mirrored). */
     val mirrorPreview: Boolean = false,
+    /**
+     * Platform camera ID from [CameraDeviceInfo.id]. When set, it selects the exact camera
+     * instead of choosing one by [lens]; when null, [lens] determines the camera.
+     */
+    val cameraId: String? = null,
 ) {
     init {
         checkPreviewFps()
         checkPreviewResolution()
+        checkCameraId()
+    }
+
+    private fun checkCameraId() {
+        if (cameraId != null) {
+            require(cameraId.isNotBlank()) {
+                "cameraId must not be blank"
+            }
+        }
     }
 
     private fun checkPreviewFps() {

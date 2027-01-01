@@ -17,13 +17,12 @@ internal class CameraPreviewUIView(
         videoGravity = AVLayerVideoGravityResizeAspectFill
     }
 
-    init {
-        backgroundColor = UIColor.blackColor
-        layer.addSublayer(previewLayer)
-        mirrorPreview = initialMirrorPreview
-        previewLayer.session = initialSession
-        applyMirror()
-    }
+    var mirrorPreview: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            applyMirror()
+        }
 
     var session: AVCaptureSession?
         get() = previewLayer.session
@@ -32,12 +31,13 @@ internal class CameraPreviewUIView(
             applyMirror()
         }
 
-    var mirrorPreview: Boolean = false
-        set(value) {
-            if (field == value) return
-            field = value
-            applyMirror()
-        }
+    init {
+        backgroundColor = UIColor.blackColor
+        layer.addSublayer(previewLayer)
+        mirrorPreview = initialMirrorPreview
+        previewLayer.session = initialSession
+        applyMirror()
+    }
 
     override fun layoutSubviews() {
         super.layoutSubviews()

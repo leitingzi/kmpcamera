@@ -53,6 +53,27 @@ class IosCameraCapabilityTest {
     }
 
     @Test
+    fun `enumerator lists available video devices with stable IDs`() = runTest {
+        val cameras = CameraEnumerator().enumerate()
+        val devices = AVCaptureDevice.devicesWithMediaType(AVMediaTypeVideo)
+            .filterIsInstance<AVCaptureDevice>()
+
+        assertEquals(devices.size, cameras.size)
+        assertEquals(devices.map { it.uniqueID }, cameras.map { it.id })
+        assertEquals(devices.map { it.localizedName }, cameras.map { it.displayName })
+    }
+
+    @Test
+    fun `unknown cameraId fails gracefully`() = runTest {
+        val controller = CameraPreviewController()
+
+        val error = assertFailsWith<IllegalStateException> {
+            controller.start(CameraStartConfig(cameraId = "missing-camera-id"))
+        }
+        assertEquals("Camera not found: missing-camera-id", error.message)
+    }
+
+    @Test
     fun `exposed cameras report non-empty capture formats`() {
         val devices = availableVideoDevices()
         if (devices.isEmpty()) {

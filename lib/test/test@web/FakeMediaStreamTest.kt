@@ -106,6 +106,36 @@ class FakeMediaStreamTest {
             fake.dispose()
         }
     }
+
+    @Test
+    fun `enumerate returns video input devices and ignores blank device IDs`() = runTest {
+        installFakeEnumerateDevices()
+
+        val cameras = CameraEnumerator().enumerate()
+
+        assertEquals(2, cameras.size)
+        assertEquals("cam-back", cameras[0].id)
+        assertEquals("Back Camera", cameras[0].displayName)
+        assertNull(cameras[0].lens)
+        assertEquals("cam-front", cameras[1].id)
+        assertEquals("Camera 2", cameras[1].displayName)
+    }
+
+    @Test
+    fun `start with cameraId requests exact deviceId`() = runTest {
+        val fake = createFakeCamera(reportFacingMode = false)
+        installGetUserMediaCapturingConstraints(fake.stream)
+
+        val controller = CameraPreviewController()
+        try {
+            controller.start(startConfig(CameraLens.BACK).copy(cameraId = "cam-2"))
+
+            assertEquals("cam-2", lastExactDeviceId())
+        } finally {
+            controller.stop()
+            fake.dispose()
+        }
+    }
 }
 
 private external interface FakeCamera {
@@ -184,3 +214,33 @@ private external fun installFulfilledGetUserMedia(stream: MediaStream)
 }""",
 )
 private external fun installRejectedGetUserMedia()
+
+@JsFun(
+    """() => {
+    navigator.mediaDevices.enumerateDevices = () => Promise.resolve([
+        { deviceId: '', kind: 'videoinput', label: '', groupId: '' },
+        { deviceId: 'cam-back', kind: 'videoinput', label: 'Back Camera', groupId: 'g1' },
+        { deviceId: 'mic-1', kind: 'audioinput', label: 'Microphone', groupId: 'g1' },
+        { deviceId: 'cam-front', kind: 'videoinput', label: '', groupId: 'g2' },
+    ]);
+}""",
+)
+private external fun installFakeEnumerateDevices()
+
+@JsFun(
+    """(stream) => {
+    navigator.mediaDevices.getUserMedia = (constraints) => {
+        globalThis.__kmpcameraLastConstraints = constraints;
+        return Promise.resolve(stream);
+    };
+}""",
+)
+private external fun installGetUserMediaCapturingConstraints(stream: MediaStream)
+
+@JsFun(
+    """() => {
+    const c = globalThis.__kmpcameraLastConstraints;
+    return (c && c.video && c.video.deviceId && c.video.deviceId.exact) || '';
+}""",
+)
+private external fun lastExactDeviceId(): String
