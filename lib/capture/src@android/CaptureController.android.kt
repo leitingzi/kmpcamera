@@ -66,21 +66,13 @@ internal actual class PlatformCaptureController internal constructor(
     /**
      * Whether a captured photo must be flipped horizontally to look like the preview.
      *
-     * CameraX applies the preview's mirror mode to the rendered preview but leaves
-     * [ImageCapture] output unmirrored (its default mirror mode is `MIRROR_MODE_OFF`), so the
-     * raw photo has to be flipped whenever the preview is displayed mirrored. On Android 13+
-     * the preview mirrors exactly when `mirrorPreview` is set (the mirror mode is explicit);
-     * below Android 13 the mirror mode has no effect and the viewfinder always mirrors the
-     * front camera while the Compose layer flips on top of it.
+     * CameraX leaves [ImageCapture] output unmirrored (its default mirror mode is
+     * `MIRROR_MODE_OFF`), so the raw photo has to be flipped whenever the preview is
+     * displayed mirrored. The displayed preview mirrors exactly when `mirrorPreview` is set:
+     * the camera stack keeps its default front-only mirroring and the Compose layer in
+     * [CameraPreviewContent] aligns the display on every API level.
      */
-    private fun isPhotoMirrored(): Boolean =
-        if (Build.VERSION.SDK_INT >= 33) {
-            mirrorPreview
-        } else if (frontFacing) {
-            !mirrorPreview
-        } else {
-            mirrorPreview
-        }
+    private fun isPhotoMirrored(): Boolean = mirrorPreview
 
     actual fun capture() {
         val imageCapture = imageCapture
@@ -214,7 +206,7 @@ internal actual fun rememberPlatformCaptureController(
             previewController.lens,
         ) { imageCapture, mirrorPreview, lens ->
             Triple(imageCapture, mirrorPreview, lens == types.CameraLens.FRONT)
-        }.collect { (imageCapture, mirrorPreview, frontFacing) ->
+        }.collect { [imageCapture, mirrorPreview, frontFacing] ->
             controller.attach(imageCapture, mirrorPreview, frontFacing)
         }
     }

@@ -187,23 +187,56 @@ class JvmCameraDevice internal constructor(
         }
     }
 
+    // Reused across grabs; getBufferedImage returns the converter's internal BufferedImage
+    // (the same instance every frame), so grabImage copies it into a fresh output image to
+    // keep StateFlow values distinct while avoiding converter reallocations per frame.
+    private val converter = Java2DFrameConverter()
+
     internal fun grabImage(): BufferedImage? = synchronized(lock) {
         val frame: Frame = runCatching { grabber.grab() }
             .onFailure { CameraLogger.debug("Failed to grab frame: ${it.message}", it) }
             .getOrNull() ?: return null
 
-        // A fresh converter allocates a new BufferedImage; reusing one would return the same
-        // instance every frame and StateFlow would conflate subsequent preview frames.
-        val image = Java2DFrameConverter().getBufferedImage(frame) ?: return null
+        val image = converter.getBufferedImage(frame) ?: return null
+
+        val width = image.width
+        val height = image.height
+        if (width <= 0 || height <= 0) return null
+
         // Desktop cameras are delivered horizontally mirrored by the OpenCV backend; un-mirror
-        // frames so preview, capture and analysis all work on forward images like other platforms.
-        val forward = unmirrorHorizontally(image)
+        // frames so preview, capture and analysis all work on forward images like other
+        // platforms. Digital zoom is a centered crop scaled back to the full size. Flipping is
+        // expressed by swapping the horizontal source coordinates, so crop, zoom scale and
+        // un-mirror all happen in a single drawImage into one fresh BufferedImage — the only
+        // per-frame allocation on this path.
         val ratio = zoomRatio
-        if (ratio <= minZoomRatio) {
-            forward
+        val cropWidth = (width / ratio).roundToInt().coerceIn(1, width)
+        val cropHeight = (height / ratio).roundToInt().coerceIn(1, height)
+        val cropX = (width - cropWidth) / 2
+        val cropY = (height - cropHeight) / 2
+
+        val type = if (image.type == BufferedImage.TYPE_CUSTOM) {
+            BufferedImage.TYPE_INT_ARGB
         } else {
-            zoom(forward, ratio)
+            image.type
         }
+        val output = BufferedImage(width, height, type)
+        val graphics = output.createGraphics()
+        try {
+            graphics.setRenderingHint(
+                RenderingHints.KEY_INTERPOLATION,
+                RenderingHints.VALUE_INTERPOLATION_BILINEAR,
+            )
+            graphics.drawImage(
+                image,
+                0, 0, width, height,
+                cropX + cropWidth, cropY, cropX, cropY + cropHeight,
+                null,
+            )
+        } finally {
+            graphics.dispose()
+        }
+        return output
     }
 
     /**
@@ -226,63 +259,6 @@ class JvmCameraDevice internal constructor(
                 CameraLogger.debug("Ignoring camera release error: ${it.message}", it)
             }
         }
-    }
-
-    private fun unmirrorHorizontally(source: BufferedImage): BufferedImage {
-        val width = source.width
-        val height = source.height
-        if (width <= 0 || height <= 0) {
-            return source
-        }
-
-        val type = if (source.type == BufferedImage.TYPE_CUSTOM) {
-            BufferedImage.TYPE_INT_ARGB
-        } else {
-            source.type
-        }
-        val output = BufferedImage(width, height, type)
-        val graphics = output.createGraphics()
-        try {
-            graphics.setRenderingHint(
-                RenderingHints.KEY_INTERPOLATION,
-                RenderingHints.VALUE_INTERPOLATION_BILINEAR,
-            )
-            graphics.drawImage(source, 0, 0, width, height, width, 0, 0, height, null)
-        } finally {
-            graphics.dispose()
-        }
-        return output
-    }
-
-    private fun zoom(source: BufferedImage, ratio: Float): BufferedImage {
-        val width = source.width
-        val height = source.height
-        if (width <= 0 || height <= 0) {
-            return source
-        }
-
-        val cropWidth = (width / ratio).roundToInt().coerceIn(1, width)
-        val cropHeight = (height / ratio).roundToInt().coerceIn(1, height)
-        val x = (width - cropWidth) / 2
-        val y = (height - cropHeight) / 2
-
-        val type = if (source.type == BufferedImage.TYPE_CUSTOM) {
-            BufferedImage.TYPE_INT_ARGB
-        } else {
-            source.type
-        }
-        val output = BufferedImage(width, height, type)
-        val graphics = output.createGraphics()
-        try {
-            graphics.setRenderingHint(
-                RenderingHints.KEY_INTERPOLATION,
-                RenderingHints.VALUE_INTERPOLATION_BILINEAR,
-            )
-            graphics.drawImage(source, 0, 0, width, height, x, y, x + cropWidth, y + cropHeight, null)
-        } finally {
-            graphics.dispose()
-        }
-        return output
     }
 
     companion object {

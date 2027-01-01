@@ -164,7 +164,7 @@ internal actual fun rememberPlatformCaptureController(
     LaunchedEffect(previewController, controller) {
         combine(previewController.camera, previewController.mirrorPreview) { device, mirror ->
             device to mirror
-        }.collect { (device, mirror) ->
+        }.collect { [device, mirror] ->
             controller.attach(device, mirror)
         }
     }

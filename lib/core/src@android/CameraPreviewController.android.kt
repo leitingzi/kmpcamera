@@ -51,24 +51,21 @@ actual class CameraPreviewController(
 
     private var cameraProvider: ProcessCameraProvider? = null
     private var sessionConfig: SessionConfig? = null
-    private var preview: Preview? = null
     private var mirrorPreviewValue: Boolean = false
 
     /**
-     * Applies the horizontal mirror mode to the active preview and video capture without
-     * rebinding the camera.
+     * Applies the horizontal mirror mode to the active video capture without rebinding the camera.
      *
-     * CameraX mirrors front-facing previews by default, so this explicitly sets the requested
-     * orientation (forward by default) on Android 13+. Below Android 13 the mirror mode calls
-     * have no effect and only the video stream keeps CameraX's default front-camera mirroring.
+     * The preview always keeps CameraX's default MIRROR_MODE_ON_FRONT_ONLY behavior (front
+     * camera mirrored) because not every device honors an explicit MIRROR_MODE_OFF; the
+     * displayed preview is aligned with this setting by a Compose flip in
+     * [CameraPreviewContent] instead. The video stream has no display-layer equivalent, so it
+     * mirrors explicitly per the requested setting.
      */
     fun setMirrorPreview(mirrored: Boolean) {
         if (mirrorPreviewValue == mirrored) return
         mirrorPreviewValue = mirrored
         mirrorPreview.value = mirrored
-        preview?.setMirrorMode(
-            if (mirrored) MirrorMode.MIRROR_MODE_ON else MirrorMode.MIRROR_MODE_OFF
-        )
         videoCapture.value?.setMirrorMode(
             if (mirrored) MirrorMode.MIRROR_MODE_ON else MirrorMode.MIRROR_MODE_OFF
         )
@@ -81,10 +78,10 @@ actual class CameraPreviewController(
         lens.value = startConfig.lens
 
         val resolution = startConfig.previewResolution
+        // Keep the framework default MIRROR_MODE_ON_FRONT_ONLY: some devices ignore an
+        // explicit MIRROR_MODE_OFF on the preview output, so mirroring is controlled at the
+        // display layer (see CameraPreviewContent) instead of in the camera stack.
         val preview = Preview.Builder().apply {
-            setMirrorMode(
-                if (mirrorPreviewValue) MirrorMode.MIRROR_MODE_ON else MirrorMode.MIRROR_MODE_OFF
-            )
             val width = resolution.width
             val height = resolution.height
             if (width != null && height != null) {
@@ -106,7 +103,6 @@ actual class CameraPreviewController(
                 surfaceRequests.value = request
             }
         }
-        this.preview = preview
 
         val imageCapture = ImageCapture.Builder()
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
@@ -162,7 +158,6 @@ actual class CameraPreviewController(
         sessionConfig?.let { cameraProvider?.unbind(it) }
         sessionConfig = null
         cameraProvider = null
-        preview = null
         camera.value = null
         imageCapture.value = null
         imageAnalysis.value = null

@@ -6,6 +6,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.plus
+import kotlinx.cinterop.readBytes
 import kotlinx.cinterop.reinterpret
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +26,8 @@ import platform.CoreVideo.kCVPixelBufferLock_ReadOnly
 import platform.Foundation.NSDate
 import platform.darwin.NSObject
 import platform.darwin.dispatch_queue_create
+import kotlin.math.min
+import kotlin.math.roundToInt
 import type.CameraFrame
 import type.FrameAnalysisState
 import type.FrameAnalyzer
@@ -139,15 +143,30 @@ private fun CMSampleBufferRef.toCameraFrame(): CameraFrame? {
         if (width <= 0 || height <= 0 || bytesPerRow <= 0) return null
 
         val pixels = baseAddress.reinterpret<ByteVar>()
-        val luminance = ByteArray(width * height)
+
+        // Downscale to ANALYSIS_MAX_DIMENSION so the per-frame cost stays bounded regardless of
+        // the capture session preset (the Android analysis use case is capped at 640x480, the
+        // web analyzer scales down to 480 the same way).
+        val scale = min(1.0, ANALYSIS_MAX_DIMENSION.toDouble() / maxOf(width, height))
+        val outWidth = maxOf(1, (width * scale).roundToInt())
+        val outHeight = maxOf(1, (height * scale).roundToInt())
+
+        // Nearest-neighbour sampling of the BGRA pixel buffer. Sampled rows are copied out of
+        // native memory with one bulk cinterop read per row; per-pixel cinterop accesses would
+        // dominate the analysis queue at full sensor resolution (millions of interop calls per
+        // frame at 1080p/4K).
+        val luminance = ByteArray(outWidth * outHeight)
+        val stepX = width.toDouble() / outWidth
+        val stepY = height.toDouble() / outHeight
         var index = 0
-        for (y in 0 until height) {
-            val rowOffset = y * bytesPerRow
-            for (x in 0 until width) {
-                val offset = rowOffset + x * 4
-                val blue = pixels[offset].toInt() and 0xFF
-                val green = pixels[offset + 1].toInt() and 0xFF
-                val red = pixels[offset + 2].toInt() and 0xFF
+        for (outY in 0 until outHeight) {
+            val y = min(height - 1, (outY * stepY).toInt())
+            val row = (pixels + (y.toLong() * bytesPerRow))?.readBytes(width * 4) ?: return null
+            for (outX in 0 until outWidth) {
+                val offset = min(width - 1, (outX * stepX).toInt()) * 4
+                val blue = row[offset].toInt() and 0xFF
+                val green = row[offset + 1].toInt() and 0xFF
+                val red = row[offset + 2].toInt() and 0xFF
                 luminance[index++] = ((red * 77 + green * 150 + blue * 29) shr 8).toByte()
             }
         }
@@ -161,8 +180,8 @@ private fun CMSampleBufferRef.toCameraFrame(): CameraFrame? {
         }
 
         return CameraFrame(
-            width = width,
-            height = height,
+            width = outWidth,
+            height = outHeight,
             rotationDegrees = 0,
             timestampMillis = timestampMillis,
             luminance = luminance,
@@ -171,6 +190,9 @@ private fun CMSampleBufferRef.toCameraFrame(): CameraFrame? {
         CVPixelBufferUnlockBaseAddress(pixelBuffer, kCVPixelBufferLock_ReadOnly)
     }
 }
+
+/** Longest side of the downsampled analysis frames, aligned with the Android analysis cap. */
+private const val ANALYSIS_MAX_DIMENSION = 640
 
 @Composable
 internal actual fun rememberPlatformFrameAnalysisController(

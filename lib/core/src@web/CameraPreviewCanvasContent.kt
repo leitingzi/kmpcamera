@@ -13,11 +13,17 @@ import androidx.compose.ui.unit.IntSize
 import kotlinx.browser.document
 import kotlinx.browser.window
 import kotlinx.coroutines.delay
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorSpace
+import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.Image
+import org.jetbrains.skia.ImageInfo
 import org.w3c.dom.CanvasRenderingContext2D
 import org.w3c.dom.HTMLCanvasElement
 import org.w3c.dom.HTMLVideoElement
-import kotlin.io.encoding.Base64
+import org.khronos.webgl.Int32Array
+import org.khronos.webgl.get
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -63,7 +69,9 @@ fun CameraPreviewCanvasContent(
 
     LaunchedEffect(video) {
         val captureCanvas = document.createElement("canvas") as HTMLCanvasElement
-        val context = captureCanvas.getContext("2d") as CanvasRenderingContext2D
+        // willReadFrequently keeps the canvas CPU-backed so the per-frame getImageData readback
+        // below stays cheap.
+        val context = createCaptureContext(captureCanvas) ?: return@LaunchedEffect
         var currentFrame: ImageBitmap? = null
         var lastCaptureTimeMs = 0.0
         var lastVideoFrameCount = -1.0
@@ -131,8 +139,7 @@ fun CameraPreviewCanvasContent(
                     if (captureCanvas.height != captureHeight) captureCanvas.height = captureHeight
                     context.drawImage(video, 0.0, 0.0, captureWidth.toDouble(), captureHeight.toDouble())
 
-                    val imageBytes = Base64.decode(toJpegBase64(captureCanvas))
-                    val image = Image.makeFromEncoded(imageBytes).toComposeImageBitmap()
+                    val image = captureRgbaImageBitmap(captureCanvas, context)
 
                     val previous = currentFrame
                     currentFrame = image
@@ -182,5 +189,57 @@ private external fun isPageVisible(): Boolean
 @JsFun("(video) => video.getVideoPlaybackQuality ? Number(video.getVideoPlaybackQuality().totalVideoFrames) : -1")
 private external fun videoFrameCount(video: HTMLVideoElement): Double
 
-@JsFun("(canvas) => canvas.toDataURL('image/jpeg', 0.7).split(',')[1]")
-private external fun toJpegBase64(canvas: HTMLCanvasElement): String
+@JsFun("(canvas) => canvas.getContext('2d', { willReadFrequently: true })")
+private external fun createCaptureContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D?
+
+@JsFun("""(canvas, context) => {
+    const data = context.getImageData(0, 0, canvas.width, canvas.height);
+    const src = data.data;
+    return new Int32Array(src.buffer, src.byteOffset, (src.byteLength / 4) | 0);
+}""")
+private external fun readRgbaPixelInts(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D): Int32Array?
+
+/**
+ * Converts the current canvas pixels into a Compose [ImageBitmap] without any JPEG or Base64
+ * roundtrip: the browser hands over raw RGBA pixel data (one [Int32] per pixel, read once per
+ * pixel across the JS/Wasm boundary) and Skia consumes the unpacked byte buffer directly.
+ *
+ * The [Int32Array] view is little-endian, so each element decodes to `R | G << 8 | B << 16 |
+ * A << 24`, matching the RGBA_8888 layout expected by the [ImageInfo] below.
+ */
+private fun captureRgbaImageBitmap(
+    canvas: HTMLCanvasElement,
+    context: CanvasRenderingContext2D,
+): ImageBitmap? {
+    val width = canvas.width
+    val height = canvas.height
+    if (width <= 0 || height <= 0) return null
+
+    val pixels = readRgbaPixelInts(canvas, context) ?: return null
+    val bytes = ByteArray(pixels.length * 4)
+    var index = 0
+    for (i in 0 until pixels.length) {
+        val pixel = pixels[i]
+        bytes[index] = (pixel and 0xFF).toByte()
+        bytes[index + 1] = ((pixel shr 8) and 0xFF).toByte()
+        bytes[index + 2] = ((pixel shr 16) and 0xFF).toByte()
+        bytes[index + 3] = ((pixel shr 24) and 0xFF).toByte()
+        index += 4
+    }
+
+    val info = ImageInfo(
+        width = width,
+        height = height,
+        colorType = ColorType.RGBA_8888,
+        alphaType = ColorAlphaType.OPAQUE,
+        colorSpace = ColorSpace.sRGB,
+    )
+    val bitmap = Bitmap()
+    if (!bitmap.installPixels(info, bytes, width * 4)) {
+        bitmap.close()
+        return null
+    }
+    val image = Image.makeFromBitmap(bitmap)
+    bitmap.close()
+    return image.toComposeImageBitmap()
+}

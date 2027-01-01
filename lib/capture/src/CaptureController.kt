@@ -111,10 +111,10 @@ fun rememberCaptureController(
         val bridge = object : PhotoCaptureCallback {
             override fun onPhotoCaptured(photo: CapturedPhoto) {
                 latestCallback.value?.onPhotoCaptured(photo)
-                val policy = latestPolicy.value
-                if (policy.mode == CaptureStorageMode.Device) {
+                (val mode, val target) = latestPolicy.value
+                if (mode == CaptureStorageMode.Device) {
                     scope.launch {
-                        controller.savePhoto(photo, policy.target)
+                        controller.savePhoto(photo, target)
                     }
                 }
             }

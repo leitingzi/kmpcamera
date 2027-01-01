@@ -210,7 +210,7 @@ internal actual fun rememberPlatformCaptureController(
     LaunchedEffect(previewController, controller) {
         combine(previewController.photoOutput, previewController.mirrorPreview) { output, mirror ->
             output to mirror
-        }.collect { (output, mirror) ->
+        }.collect { [output, mirror] ->
             controller.attach(output, mirror)
         }
     }

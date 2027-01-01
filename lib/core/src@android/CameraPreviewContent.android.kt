@@ -1,5 +1,5 @@
-import android.os.Build
 import androidx.camera.compose.CameraXViewfinder
+import androidx.camera.viewfinder.core.ImplementationMode
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,20 +34,31 @@ actual fun CameraPreviewContent(
     val surfaceRequest by controller.surfaceRequests.collectAsStateWithLifecycle()
 
     surfaceRequest?.let { request ->
-        // Preview.setMirrorMode only takes effect on Android 13+; below that CameraX keeps
-        // its default MIRROR_MODE_ON_FRONT_ONLY behavior (front camera is always mirrored),
-        // so compensate with a Compose flip whenever the effective CameraX mirroring
-        // (front-only default) differs from the requested mirror setting.
-        val defaultMirrored = lens == CameraLens.FRONT
+        // The preview use case keeps CameraX's default MIRROR_MODE_ON_FRONT_ONLY (front
+        // camera mirrored) because some devices ignore an explicit MIRROR_MODE_OFF. Flip the
+        // display whenever that default differs from the requested mirror setting so the
+        // rendered preview mirrors exactly when mirrorPreview is on.
+        val needsFlip = mirrorPreview != (lens == CameraLens.FRONT)
         val previewModifier =
-            if (Build.VERSION.SDK_INT < 33 && mirrorPreview != defaultMirrored) {
+            if (needsFlip) {
                 modifier.graphicsLayer { scaleX = -1f }
             } else {
                 modifier
             }
-        CameraXViewfinder(
-            surfaceRequest = request,
-            modifier = previewModifier
-        )
+        if (needsFlip) {
+            // SurfaceView (the default EXTERNAL viewfinder mode on API 29+) cannot be
+            // reliably flipped by view-level transforms; only TextureView-style surfaces
+            // honor them. Render into an embedded surface so the Compose flip takes effect.
+            CameraXViewfinder(
+                surfaceRequest = request,
+                modifier = previewModifier,
+                implementationMode = ImplementationMode.EMBEDDED,
+            )
+        } else {
+            CameraXViewfinder(
+                surfaceRequest = request,
+                modifier = previewModifier,
+            )
+        }
     }
 }
