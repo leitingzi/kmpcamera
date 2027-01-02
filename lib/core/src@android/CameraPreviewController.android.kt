@@ -166,6 +166,9 @@ actual class CameraPreviewController(
                     .build()
             )
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            // Expose packed RGBA pixels so the analysis module can deliver raw frames without
+            // converting YUV planes itself.
+            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
             .build()
         this.imageAnalysis.value = imageAnalysis
 

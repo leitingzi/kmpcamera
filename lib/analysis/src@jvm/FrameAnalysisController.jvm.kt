@@ -7,25 +7,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import type.CameraFrame
 import type.FrameAnalysisState
 import type.FrameAnalyzer
+import type.RawCameraFrame
+import type.RawFrameAnalyzer
 import java.awt.image.BufferedImage
 
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
 actual class FrameAnalysisController internal constructor() {
     actual val state: StateFlow<FrameAnalysisState>
-        field = MutableStateFlow(FrameAnalysisState.Unavailable)
+        get() = pipeline.state
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val tracker = FrameAnalysisTracker()
+    private val pipeline = FrameAnalysisPipeline()
 
     private var framesJob: Job? = null
-    @Volatile
-    private var analyzer: FrameAnalyzer? = null
     @Volatile
     private var released = false
 
@@ -38,8 +37,7 @@ actual class FrameAnalysisController internal constructor() {
         framesJob = scope.launch {
             previewController.frames.collect { image ->
                 if (image == null) {
-                    tracker.reset()
-                    state.value = FrameAnalysisState.Unavailable
+                    pipeline.markDetached()
                 } else {
                     analyzeImage(image)
                 }
@@ -48,22 +46,36 @@ actual class FrameAnalysisController internal constructor() {
     }
 
     actual fun setAnalyzer(analyzer: FrameAnalyzer?) {
-        this.analyzer = analyzer
+        pipeline.setAnalyzer(analyzer)
+    }
+
+    actual fun addAnalyzer(analyzer: FrameAnalyzer) {
+        pipeline.addAnalyzer(analyzer)
+    }
+
+    actual fun removeAnalyzer(analyzer: FrameAnalyzer) {
+        pipeline.removeAnalyzer(analyzer)
+    }
+
+    actual fun addRawFrameAnalyzer(analyzer: RawFrameAnalyzer) {
+        pipeline.addRawFrameAnalyzer(analyzer)
+    }
+
+    actual fun removeRawFrameAnalyzer(analyzer: RawFrameAnalyzer) {
+        pipeline.removeRawFrameAnalyzer(analyzer)
     }
 
     actual fun release() {
         released = true
         detach()
-        analyzer = null
+        pipeline.clearAnalyzers()
         scope.cancel()
-        state.value = FrameAnalysisState.Unavailable
     }
 
     private fun detach() {
         framesJob?.cancel()
         framesJob = null
-        tracker.reset()
-        state.value = FrameAnalysisState.Unavailable
+        pipeline.markDetached()
     }
 
     private fun analyzeImage(image: BufferedImage) {
@@ -82,31 +94,40 @@ actual class FrameAnalysisController internal constructor() {
         }
 
         val luminance = ByteArray(width * height)
+        val rgba = if (pipeline.hasRawAnalyzers) ByteArray(width * height * 4) else null
         for (index in argb.indices) {
             val pixel = argb[index]
             val red = (pixel shr 16) and 0xFF
             val green = (pixel shr 8) and 0xFF
             val blue = pixel and 0xFF
             luminance[index] = ((red * 77 + green * 150 + blue * 29) shr 8).toByte()
+            if (rgba != null) {
+                val offset = index * 4
+                rgba[offset] = red.toByte()
+                rgba[offset + 1] = green.toByte()
+                rgba[offset + 2] = blue.toByte()
+                rgba[offset + 3] = ((pixel shr 24) and 0xFF).toByte()
+            }
         }
 
+        val timestamp = System.nanoTime() / 1_000_000L
         val frame = CameraFrame(
             width = width,
             height = height,
             rotationDegrees = 0,
-            timestampMillis = System.nanoTime() / 1_000_000L,
+            timestampMillis = timestamp,
             luminance = luminance,
         )
-
-        state.value = tracker.snapshot(frame)
-        val currentAnalyzer = analyzer
-        if (currentAnalyzer != null) {
-            try {
-                currentAnalyzer.onFrame(frame)
-            } catch (throwable: Throwable) {
-                CameraLogger.error("Frame analyzer failed: ${throwable.message}", throwable)
-            }
+        val rawFrame = rgba?.let {
+            RawCameraFrame(
+                width = width,
+                height = height,
+                rotationDegrees = 0,
+                timestampMillis = timestamp,
+                rgba = it,
+            )
         }
+        pipeline.process(frame, rawFrame)
     }
 }
 

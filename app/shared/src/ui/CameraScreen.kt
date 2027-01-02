@@ -119,6 +119,7 @@ import type.FlashState
 import type.FocusMeteringState
 import type.FrameAnalysisState
 import type.FrameAnalyzer
+import type.RawFrameAnalyzer
 import type.PhotoCaptureCallback
 import type.PhotoSaveState
 import type.RecordState
@@ -167,6 +168,7 @@ private data class CameraTestConfig(
     val recordStorageTarget: VideoStorageTarget = VideoStorageTarget.AppInternal,
     val showGrid: Boolean = true,
     val analyzerEnabled: Boolean = true,
+    val rawAnalyzerEnabled: Boolean = false,
 )
 
 /** All controllers of one preview session, shared with the feature test pages. */
@@ -328,13 +330,31 @@ fun CameraPreview() {
 
     val analysisController = rememberFrameAnalysisController(camera.controller)
     val analysisState by analysisController.state.collectAsStateWithLifecycle()
+    val luminanceAnalyzer = remember {
+        FrameAnalyzer { frame ->
+            println("Frame size: ${frame.width}x${frame.height}")
+        }
+    }
+    val rawFrameAnalyzer = remember {
+        RawFrameAnalyzer { frame ->
+            println("Raw frame: ${frame.width}x${frame.height}, rgba=${frame.rgba.size} bytes")
+        }
+    }
     DisposableEffect(analysisController, config.analyzerEnabled) {
         if (config.analyzerEnabled) {
-            analysisController.setAnalyzer(FrameAnalyzer { frame ->
-                println("Frame size: ${frame.width}x${frame.height}")
-            })
+            analysisController.addAnalyzer(luminanceAnalyzer)
+            onDispose { analysisController.removeAnalyzer(luminanceAnalyzer) }
+        } else {
+            onDispose {}
         }
-        onDispose { analysisController.setAnalyzer(null) }
+    }
+    DisposableEffect(analysisController, config.rawAnalyzerEnabled) {
+        if (config.rawAnalyzerEnabled) {
+            analysisController.addRawFrameAnalyzer(rawFrameAnalyzer)
+            onDispose { analysisController.removeRawFrameAnalyzer(rawFrameAnalyzer) }
+        } else {
+            onDispose {}
+        }
     }
 
     val logs by CameraLogger.logs.collectAsStateWithLifecycle()
@@ -1350,13 +1370,18 @@ private fun AnalysisFeaturePage(
         )
         FeatureRow("Luminance", frame?.let { formatDecimal(it.averageLuminance) } ?: "N/A")
         FeatureSwitchRow(
-            label = "Analyzer callback (setAnalyzer)",
+            label = "Luminance analyzer (addAnalyzer)",
             checked = config.analyzerEnabled,
             onCheckedChange = { onConfigChange(config.copy(analyzerEnabled = it)) },
         )
+        FeatureSwitchRow(
+            label = "Raw RGBA analyzer (addRawFrameAnalyzer)",
+            checked = config.rawAnalyzerEnabled,
+            onCheckedChange = { onConfigChange(config.copy(rawAnalyzerEnabled = it)) },
+        )
         Text(
-            text = "The callback receives each CameraFrame and prints its size; state above " +
-                "is tracked by the analysis module even when the callback is off.",
+            text = "Each enabled callback receives every analyzed frame and prints its size; " +
+                "state above is tracked by the analysis module even when callbacks are off.",
             style = MaterialTheme.typography.labelSmall,
             color = Color.White.copy(alpha = 0.6f),
         )

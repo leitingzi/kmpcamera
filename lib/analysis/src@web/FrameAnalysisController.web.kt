@@ -10,7 +10,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import org.w3c.dom.HTMLVideoElement
@@ -18,27 +17,29 @@ import org.w3c.dom.mediacapture.MediaStreamTrack
 import type.CameraFrame
 import type.FrameAnalysisState
 import type.FrameAnalyzer
+import type.RawCameraFrame
+import type.RawFrameAnalyzer
 import kotlin.io.encoding.Base64
 import kotlin.math.roundToInt
 
 /**
  * Browser frame analysis samples the active preview video element onto a downscaled 2D canvas
- * and converts each sampled frame to grayscale luminance. Sampling is capped at
- * [ANALYSIS_MAX_FPS] and the longest side is scaled down to [MAX_ANALYSIS_DIMENSION] to keep the
- * per-frame canvas readback cheap on mobile browsers.
+ * and converts each sampled frame to grayscale luminance (and packed RGBA when raw-frame
+ * analyzers are registered). Sampling is capped at [ANALYSIS_MAX_FPS] and the longest side is
+ * scaled down to [MAX_ANALYSIS_DIMENSION] to keep the per-frame canvas readback cheap on mobile
+ * browsers.
  */
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
 actual class FrameAnalysisController internal constructor() {
     actual val state: StateFlow<FrameAnalysisState>
-        field = MutableStateFlow(FrameAnalysisState.Unavailable)
+        get() = pipeline.state
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val tracker = FrameAnalysisTracker()
+    private val pipeline = FrameAnalysisPipeline()
 
     private var previewController: CameraPreviewController? = null
     private var track: MediaStreamTrack? = null
     private var loopJob: Job? = null
-    private var analyzer: FrameAnalyzer? = null
 
     /** Binds to the preview controller and video track currently used by the preview session. */
     fun attach(previewController: CameraPreviewController, track: MediaStreamTrack?) {
@@ -55,21 +56,35 @@ actual class FrameAnalysisController internal constructor() {
 
         this.previewController = previewController
         this.track = track
-        tracker.reset()
-        state.value = FrameAnalysisState(isAvailable = true)
+        pipeline.markAttached()
         loopJob = scope.launch { runLoop(previewController, track) }
         CameraLogger.info("Frame analysis controller attached")
     }
 
     actual fun setAnalyzer(analyzer: FrameAnalyzer?) {
-        this.analyzer = analyzer
+        pipeline.setAnalyzer(analyzer)
+    }
+
+    actual fun addAnalyzer(analyzer: FrameAnalyzer) {
+        pipeline.addAnalyzer(analyzer)
+    }
+
+    actual fun removeAnalyzer(analyzer: FrameAnalyzer) {
+        pipeline.removeAnalyzer(analyzer)
+    }
+
+    actual fun addRawFrameAnalyzer(analyzer: RawFrameAnalyzer) {
+        pipeline.addRawFrameAnalyzer(analyzer)
+    }
+
+    actual fun removeRawFrameAnalyzer(analyzer: RawFrameAnalyzer) {
+        pipeline.removeRawFrameAnalyzer(analyzer)
     }
 
     actual fun release() {
         detach()
-        analyzer = null
+        pipeline.clearAnalyzers()
         scope.cancel()
-        state.value = FrameAnalysisState.Unavailable
     }
 
     private fun detach() {
@@ -78,8 +93,7 @@ actual class FrameAnalysisController internal constructor() {
         track = null
         loopJob?.cancel()
         loopJob = null
-        tracker.reset()
-        state.value = FrameAnalysisState.Unavailable
+        pipeline.markDetached()
         if (!hadTrack) {
             CameraLogger.debug("Frame analysis already detached")
         }
@@ -130,21 +144,49 @@ actual class FrameAnalysisController internal constructor() {
             )
             val width = maxOf(1, (videoWidth * scale).roundToInt())
             val height = maxOf(1, (videoHeight * scale).roundToInt())
+            val timestampMillis = now.toLong()
 
             try {
-                val encoded = captureLuminanceBase64(video, width, height)
-                if (encoded.isNotEmpty()) {
-                    val luminance = Base64.decode(encoded)
-                    if (luminance.size == width * height) {
-                        handleFrame(
-                            CameraFrame(
-                                width = width,
-                                height = height,
-                                rotationDegrees = 0,
-                                timestampMillis = now.toLong(),
-                                luminance = luminance,
+                if (pipeline.hasRawAnalyzers) {
+                    val encoded = captureRgbaBase64(video, width, height)
+                    if (encoded.isNotEmpty()) {
+                        val rgba = Base64.decode(encoded)
+                        if (rgba.size == width * height * 4) {
+                            val luminance = luminanceFromRgba(rgba)
+                            handleFrame(
+                                frame = CameraFrame(
+                                    width = width,
+                                    height = height,
+                                    rotationDegrees = 0,
+                                    timestampMillis = timestampMillis,
+                                    luminance = luminance,
+                                ),
+                                rawFrame = RawCameraFrame(
+                                    width = width,
+                                    height = height,
+                                    rotationDegrees = 0,
+                                    timestampMillis = timestampMillis,
+                                    rgba = rgba,
+                                ),
                             )
-                        )
+                        }
+                    }
+                } else {
+                    val encoded = captureLuminanceBase64(video, width, height)
+                    if (encoded.isNotEmpty()) {
+                        val luminance = Base64.decode(encoded)
+                        if (luminance.size == width * height) {
+                            handleFrame(
+                                frame = CameraFrame(
+                                    width = width,
+                                    height = height,
+                                    rotationDegrees = 0,
+                                    timestampMillis = timestampMillis,
+                                    luminance = luminance,
+                                ),
+                                rawFrame = null,
+                            )
+                        }
                     }
                 }
             } catch (throwable: Throwable) {
@@ -154,21 +196,26 @@ actual class FrameAnalysisController internal constructor() {
         }
     }
 
-    private fun handleFrame(frame: CameraFrame) {
-        state.value = tracker.snapshot(frame)
-        val currentAnalyzer = analyzer
-        if (currentAnalyzer != null) {
-            try {
-                currentAnalyzer.onFrame(frame)
-            } catch (throwable: Throwable) {
-                CameraLogger.error("Frame analyzer failed: ${throwable.message}", throwable)
-            }
-        }
+    private fun handleFrame(frame: CameraFrame, rawFrame: RawCameraFrame?) {
+        pipeline.process(frame, rawFrame)
     }
 }
 
 private const val ANALYSIS_MAX_FPS = 15.0
 private const val MAX_ANALYSIS_DIMENSION = 480
+
+private fun luminanceFromRgba(rgba: ByteArray): ByteArray {
+    val luminance = ByteArray(rgba.size / 4)
+    var source = 0
+    for (index in luminance.indices) {
+        val red = rgba[source].toInt() and 0xFF
+        val green = rgba[source + 1].toInt() and 0xFF
+        val blue = rgba[source + 2].toInt() and 0xFF
+        luminance[index] = ((red * 77 + green * 150 + blue * 29) shr 8).toByte()
+        source += 4
+    }
+    return luminance
+}
 
 @Composable
 internal actual fun rememberPlatformFrameAnalysisController(
@@ -217,3 +264,25 @@ private external fun performanceNow(): Double
     }
 }""")
 private external fun captureLuminanceBase64(video: HTMLVideoElement, width: Int, height: Int): String
+
+@JsFun("""(video, width, height) => {
+    try {
+        const canvas = globalThis.__kmpCameraAnalysisCanvas ||
+            (globalThis.__kmpCameraAnalysisCanvas = document.createElement('canvas'));
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== height) canvas.height = height;
+        const context = canvas.getContext('2d', { willReadFrequently: true });
+        if (!context) return '';
+        context.drawImage(video, 0, 0, width, height);
+        const data = context.getImageData(0, 0, width, height).data;
+        let binary = '';
+        const chunkSize = 0x8000;
+        for (let i = 0; i < data.length; i += chunkSize) {
+            binary += String.fromCharCode.apply(null, data.subarray(i, i + chunkSize));
+        }
+        return btoa(binary);
+    } catch (error) {
+        return '';
+    }
+}""")
+private external fun captureRgbaBase64(video: HTMLVideoElement, width: Int, height: Int): String

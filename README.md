@@ -45,7 +45,7 @@ A Kotlin Multiplatform camera library. Provides a unified API for camera functio
 | Video Recording | ✅ | ✅ | ✅ | ✅ |
 | Audio Recording | 📝 | 📝 | 📝 | 📝 |
 | Frame Analysis | ✅ | ✅ | ✅ | 🟡 |
-| Raw Frame Access | 📝 | 📝 | 📝 | 📝 |
+| Raw Frame Access | ✅ | ✅ | ✅ | 🟡 |
 | Storage | ✅ | ✅ | ✅ | 🟡 |
 
 > ✅: Supported.  
@@ -92,7 +92,7 @@ kmpcamera-all = [
 4. **capture**: Photo capture (standard / high-resolution) with memory / device storage policy.
 5. **record**: Video recording (planned).
 6. **storage**: Save captured photos and persist camera settings.
-7. **analysis**: Preview frame analysis (grayscale frames, FPS, brightness).
+7. **analysis**: Preview frame analysis (grayscale and raw RGBA frames, multiple analyzers, FPS, brightness).
 8. **logger**: Internal cross-platform logging.
 
 ```kotlin
@@ -373,7 +373,59 @@ fun HighResCapture() {
 
 ### 9. Frame Analysis
 
-Use `rememberFrameAnalysisController()` to analyze preview frames. Each frame is converted to a grayscale luminance buffer (`CameraFrame`) and delivered to a `FrameAnalyzer`; `FrameAnalysisState` keeps frame count, measured FPS and brightness metadata in sync.
+Use `rememberFrameAnalysisController()` to analyze preview frames. Each frame is converted to a grayscale luminance buffer (`CameraFrame`) and delivered to the registered `FrameAnalyzer`s; `FrameAnalysisState` keeps frame count, measured FPS and brightness metadata in sync.
+
+#### Multiple analyzers
+
+Register any number of luminance analyzers with `addAnalyzer` / `removeAnalyzer` (`setAnalyzer` replaces all luminance analyzers with a single one or clears them when passed `null`). A Compose overload also accepts analyzer lists directly:
+
+```kotlin
+@Composable
+fun CameraAnalysis() {
+    val scope = rememberCameraPreviewScope(startConfig = CameraStartConfig(lens = CameraLens.BACK))
+    val analyzers = remember {
+        listOf(
+            FrameAnalyzer { frame -> /* brightness meter */ },
+            FrameAnalyzer { frame -> /* motion detector */ },
+        )
+    }
+    val analysisController = rememberFrameAnalysisController(
+        previewController = scope.controller,
+        analyzers = analyzers,
+    )
+    val analysisState = rememberFrameAnalysisState(analysisController)
+
+    CameraPreviewScreen(scope = scope, modifier = Modifier.fillMaxSize())
+
+    analysisState.lastFrame?.let { frame ->
+        Text("FPS: ${analysisState.fps}, brightness: ${frame.averageLuminance}")
+    }
+}
+```
+
+#### Raw frame access
+
+Register a `RawFrameAnalyzer` with `addRawFrameAnalyzer` / `removeRawFrameAnalyzer` to receive packed RGBA_8888 pixels (`RawCameraFrame.rgba`, 4 bytes per pixel in row-major `R, G, B, A` order) alongside the grayscale frame for the same capture. Raw RGBA extraction only runs while at least one raw analyzer is registered.
+
+```kotlin
+@Composable
+fun CameraRawFrames() {
+    val scope = rememberCameraPreviewScope(startConfig = CameraStartConfig(lens = CameraLens.BACK))
+    val analysisController = rememberFrameAnalysisController(scope.controller)
+
+    DisposableEffect(analysisController) {
+        val analyzer = RawFrameAnalyzer { raw ->
+            // raw.width x raw.height RGBA pixels; raw.rgba.size == raw.width * raw.height * 4
+        }
+        analysisController.addRawFrameAnalyzer(analyzer)
+        onDispose { analysisController.removeRawFrameAnalyzer(analyzer) }
+    }
+
+    CameraPreviewScreen(scope = scope, modifier = Modifier.fillMaxSize())
+}
+```
+
+Raw frames share the platform analysis stream resolution and metadata (width, height, rotation, timestamp, FPS) with grayscale frames: Android CameraX `ImageAnalysis` at up to 640x480 (`OUTPUT_IMAGE_FORMAT_RGBA_8888`), iOS `AVCaptureVideoDataOutput` downscaled to a 640px longest side, Desktop preview frames (`BufferedImage`), and Web canvas sampling capped at 15 fps with a 480px longest side. The original single-analyzer Compose helper still works:
 
 ```kotlin
 @Composable
@@ -407,7 +459,8 @@ fun CameraAnalysis() {
 - Flash vs torch: Flash = photo flash; torch = continuous light; Web flash partial, Desktop no photo flash.
 - Web: Video preview by default; zoom / torch / EV depend on browser; frame analysis via downscaled canvas.
 - Preview aspect / scale / rotation: Aspect ratio constrains the viewport and maps to camera constraints where supported (CameraX `AspectRatioStrategy`, Web `getUserMedia` `aspectRatio`, iOS 4:3/16:9 preset family, JVM frame size); scale = Fill/cover or Fit/contain; rotation = 0°/90°/180°/270° clockwise with swapped layout for quarter turns.
-- Frame analysis: Android `ImageAnalysis`, iOS video output, Desktop reuse preview, Web canvas sampling.
+- Frame analysis: Android `ImageAnalysis`, iOS video output, Desktop reuse preview, Web canvas sampling. Multiple luminance analyzers can be registered with `addAnalyzer` / `removeAnalyzer`; each analyzer call is isolated.
+- Raw frame access: Android CameraX `ImageAnalysis` RGBA_8888 output, iOS BGRA pixel buffer converted to packed RGBA, Desktop `BufferedImage` converted to packed RGBA, Web canvas `ImageData` (partial: sampled ≤15 fps and downscaled to ≤480px). Raw frames are emitted at the analysis stream resolution.
 - High-res capture: Request platform’s largest photo, raise JPEG quality; Desktop scales preview + analysis together.
 
 ## Web Camera Test Steps (Edge Remote Debugging)

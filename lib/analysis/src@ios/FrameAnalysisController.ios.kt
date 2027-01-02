@@ -9,13 +9,15 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.plus
 import kotlinx.cinterop.readBytes
 import kotlinx.cinterop.reinterpret
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import platform.AVFoundation.*
+import platform.AVFoundation.AVCaptureConnection
+import platform.AVFoundation.AVCaptureOutput
+import platform.AVFoundation.AVCaptureVideoDataOutput
+import platform.AVFoundation.AVCaptureVideoDataOutputSampleBufferDelegateProtocol
 import platform.CoreMedia.CMSampleBufferGetImageBuffer
 import platform.CoreMedia.CMSampleBufferGetPresentationTimeStamp
-import platform.CoreMedia.CMTimeGetSeconds
 import platform.CoreMedia.CMSampleBufferRef
+import platform.CoreMedia.CMTimeGetSeconds
 import platform.CoreVideo.CVPixelBufferGetBaseAddress
 import platform.CoreVideo.CVPixelBufferGetBytesPerRow
 import platform.CoreVideo.CVPixelBufferGetHeight
@@ -31,18 +33,19 @@ import kotlin.math.roundToInt
 import type.CameraFrame
 import type.FrameAnalysisState
 import type.FrameAnalyzer
+import type.RawCameraFrame
+import type.RawFrameAnalyzer
 
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
 actual class FrameAnalysisController internal constructor() {
     actual val state: StateFlow<FrameAnalysisState>
-        field = MutableStateFlow(FrameAnalysisState.Unavailable)
+        get() = pipeline.state
 
-    private val tracker = FrameAnalysisTracker()
+    private val pipeline = FrameAnalysisPipeline()
     private val analysisQueue = dispatch_queue_create("kmpcamera.frame-analysis", null)
 
     private var videoOutput: AVCaptureVideoDataOutput? = null
     private var delegate: FrameAnalysisDelegate? = null
-    private var analyzer: FrameAnalyzer? = null
     private var released = false
 
     /** Binds to the video data output attached to the preview session. */
@@ -59,34 +62,48 @@ actual class FrameAnalysisController internal constructor() {
             return
         }
 
-        val frameDelegate = FrameAnalysisDelegate { frame ->
-            handleFrame(output, frame)
+        val frameDelegate = FrameAnalysisDelegate { sampleBuffer ->
+            handleSampleBuffer(output, sampleBuffer)
         }
 
         try {
             output.setSampleBufferDelegate(frameDelegate, analysisQueue)
             videoOutput = output
             delegate = frameDelegate
-            tracker.reset()
-            state.value = FrameAnalysisState(isAvailable = true)
+            pipeline.markAttached()
             CameraLogger.info("Frame analysis controller attached")
         } catch (throwable: Throwable) {
             videoOutput = null
             delegate = null
-            state.value = FrameAnalysisState.Unavailable
+            pipeline.markDetached()
             CameraLogger.error("Failed to start frame analysis: ${throwable.message}", throwable)
         }
     }
 
     actual fun setAnalyzer(analyzer: FrameAnalyzer?) {
-        this.analyzer = analyzer
+        pipeline.setAnalyzer(analyzer)
+    }
+
+    actual fun addAnalyzer(analyzer: FrameAnalyzer) {
+        pipeline.addAnalyzer(analyzer)
+    }
+
+    actual fun removeAnalyzer(analyzer: FrameAnalyzer) {
+        pipeline.removeAnalyzer(analyzer)
+    }
+
+    actual fun addRawFrameAnalyzer(analyzer: RawFrameAnalyzer) {
+        pipeline.addRawFrameAnalyzer(analyzer)
+    }
+
+    actual fun removeRawFrameAnalyzer(analyzer: RawFrameAnalyzer) {
+        pipeline.removeRawFrameAnalyzer(analyzer)
     }
 
     actual fun release() {
         released = true
         detach()
-        analyzer = null
-        state.value = FrameAnalysisState.Unavailable
+        pipeline.clearAnalyzers()
     }
 
     private fun detach() {
@@ -100,26 +117,18 @@ actual class FrameAnalysisController internal constructor() {
                 CameraLogger.debug("Ignoring frame analysis delegate clear error: ${throwable.message}", throwable)
             }
         }
-        tracker.reset()
-        state.value = FrameAnalysisState.Unavailable
+        pipeline.markDetached()
     }
 
-    private fun handleFrame(output: AVCaptureVideoDataOutput, frame: CameraFrame) {
+    private fun handleSampleBuffer(output: AVCaptureVideoDataOutput, sampleBuffer: CMSampleBufferRef) {
         if (released || videoOutput !== output) return
-        state.value = tracker.snapshot(frame)
-        val currentAnalyzer = analyzer
-        if (currentAnalyzer != null) {
-            try {
-                currentAnalyzer.onFrame(frame)
-            } catch (throwable: Throwable) {
-                CameraLogger.error("Frame analyzer failed: ${throwable.message}", throwable)
-            }
-        }
+        val frames = sampleBuffer.toFrames(includeRaw = pipeline.hasRawAnalyzers) ?: return
+        pipeline.process(frames.luminance, frames.raw)
     }
 }
 
 private class FrameAnalysisDelegate(
-    private val onFrame: (CameraFrame) -> Unit,
+    private val onSampleBuffer: (CMSampleBufferRef) -> Unit,
 ) : NSObject(), AVCaptureVideoDataOutputSampleBufferDelegateProtocol {
     override fun captureOutput(
         output: AVCaptureOutput,
@@ -127,12 +136,16 @@ private class FrameAnalysisDelegate(
         fromConnection: AVCaptureConnection,
     ) {
         val sampleBuffer = didOutputSampleBuffer ?: return
-        val frame = sampleBuffer.toCameraFrame() ?: return
-        onFrame(frame)
+        onSampleBuffer(sampleBuffer)
     }
 }
 
-private fun CMSampleBufferRef.toCameraFrame(): CameraFrame? {
+private class ConvertedFrames(
+    val luminance: CameraFrame,
+    val raw: RawCameraFrame?,
+)
+
+private fun CMSampleBufferRef.toFrames(includeRaw: Boolean): ConvertedFrames? {
     val pixelBuffer = CMSampleBufferGetImageBuffer(this) ?: return null
     CVPixelBufferLockBaseAddress(pixelBuffer, kCVPixelBufferLock_ReadOnly)
     try {
@@ -156,6 +169,7 @@ private fun CMSampleBufferRef.toCameraFrame(): CameraFrame? {
         // dominate the analysis queue at full sensor resolution (millions of interop calls per
         // frame at 1080p/4K).
         val luminance = ByteArray(outWidth * outHeight)
+        val rgba = if (includeRaw) ByteArray(outWidth * outHeight * 4) else null
         val stepX = width.toDouble() / outWidth
         val stepY = height.toDouble() / outHeight
         var index = 0
@@ -167,7 +181,15 @@ private fun CMSampleBufferRef.toCameraFrame(): CameraFrame? {
                 val blue = row[offset].toInt() and 0xFF
                 val green = row[offset + 1].toInt() and 0xFF
                 val red = row[offset + 2].toInt() and 0xFF
-                luminance[index++] = ((red * 77 + green * 150 + blue * 29) shr 8).toByte()
+                luminance[index] = ((red * 77 + green * 150 + blue * 29) shr 8).toByte()
+                if (rgba != null) {
+                    val pixel = index * 4
+                    rgba[pixel] = red.toByte()
+                    rgba[pixel + 1] = green.toByte()
+                    rgba[pixel + 2] = blue.toByte()
+                    rgba[pixel + 3] = row[offset + 3]
+                }
+                index++
             }
         }
 
@@ -179,13 +201,23 @@ private fun CMSampleBufferRef.toCameraFrame(): CameraFrame? {
             (NSDate().timeIntervalSince1970 * 1000.0).toLong()
         }
 
-        return CameraFrame(
+        val luminanceFrame = CameraFrame(
             width = outWidth,
             height = outHeight,
             rotationDegrees = 0,
             timestampMillis = timestampMillis,
             luminance = luminance,
         )
+        val rawFrame = rgba?.let {
+            RawCameraFrame(
+                width = outWidth,
+                height = outHeight,
+                rotationDegrees = 0,
+                timestampMillis = timestampMillis,
+                rgba = it,
+            )
+        }
+        return ConvertedFrames(luminanceFrame, rawFrame)
     } finally {
         CVPixelBufferUnlockBaseAddress(pixelBuffer, kCVPixelBufferLock_ReadOnly)
     }
