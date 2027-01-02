@@ -1,6 +1,8 @@
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import types.CameraStartConfig
+import types.PreviewRotation
+import types.PreviewScale
 
 /**
  * Platform bridge for camera preview.
@@ -21,10 +23,17 @@ expect class CameraPreviewController {
 @Composable
 expect fun rememberCameraPreviewController(): CameraPreviewController
 
-/** Renders the native preview owned by [controller]. [mirrorPreview] flips it horizontally. */
+/**
+ * Renders the native preview owned by [controller].
+ *
+ * [mirrorPreview] flips it horizontally, [previewScale] controls fit/fill scaling of the
+ * image into its viewport, and [previewRotation] rotates the image clockwise.
+ */
 @Composable
 expect fun CameraPreviewContent(
     controller: CameraPreviewController,
     modifier: Modifier,
     mirrorPreview: Boolean = false,
+    previewScale: PreviewScale = PreviewScale.DEFAULT,
+    previewRotation: PreviewRotation = PreviewRotation.DEFAULT,
 )

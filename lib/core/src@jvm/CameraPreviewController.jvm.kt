@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.StateFlow
 import org.bytedeco.javacv.OpenCVFrameGrabber
 import types.CameraLens
 import types.CameraStartConfig
+import types.PreviewAspectRatio
 import types.PreviewResolution
 import java.awt.image.BufferedImage
 import kotlin.time.Duration.Companion.milliseconds
@@ -42,6 +43,7 @@ actual class CameraPreviewController {
             cameraId = startConfig.cameraId,
             lens = startConfig.lens,
             resolution = startConfig.previewResolution,
+            aspectRatio = startConfig.previewAspectRatio,
         )
         device = opened
         camera.value = opened
@@ -71,6 +73,7 @@ actual class CameraPreviewController {
         cameraId: String?,
         lens: CameraLens,
         resolution: PreviewResolution,
+        aspectRatio: PreviewAspectRatio,
     ): JvmCameraDevice {
         val candidateIndices = cameraId?.let { id ->
             val index = id.toIntOrNull()
@@ -90,9 +93,11 @@ actual class CameraPreviewController {
 
             val grabber = OpenCVFrameGrabber(index)
             try {
-                applyResolution(grabber, resolution)
+                applyResolution(grabber, resolution, aspectRatio)
                 grabber.start()
-                CameraLogger.info("Camera opened: index=$index, lens=$lens, resolution=$resolution")
+                CameraLogger.info(
+                    "Camera opened: index=$index, lens=$lens, resolution=$resolution, aspectRatio=$aspectRatio"
+                )
                 return JvmCameraDevice(index, grabber)
             } catch (throwable: Throwable) {
                 lastError = throwable
@@ -120,21 +125,28 @@ actual class CameraPreviewController {
         throw IllegalStateException("No camera device available")
     }
 
-    private fun applyResolution(grabber: OpenCVFrameGrabber, resolution: PreviewResolution) {
+    private fun applyResolution(
+        grabber: OpenCVFrameGrabber,
+        resolution: PreviewResolution,
+        aspectRatio: PreviewAspectRatio,
+    ) {
         val width = resolution.width
         val height = resolution.height
         if (width == null || height == null) {
             return
         }
 
+        val (targetWidth, targetHeight) = aspectRatio.fitStreamSize(width, height)
+            ?: (width to height)
+
         // The backend treats these as requested capture dimensions and picks the closest
         // supported size; ignore failures so the camera still opens in AUTO-like behaviour.
         runCatching {
-            grabber.setImageWidth(width)
-            grabber.setImageHeight(height)
+            grabber.setImageWidth(targetWidth)
+            grabber.setImageHeight(targetHeight)
         }.onFailure {
             CameraLogger.warn(
-                "Failed to request preview resolution ${width}x$height: ${it.message}",
+                "Failed to request preview resolution ${targetWidth}x$targetHeight: ${it.message}",
                 it,
             )
         }

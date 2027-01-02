@@ -10,7 +10,10 @@ import types.CameraLens
 import types.CameraPreviewState
 import types.CameraStartConfig
 import types.CameraState
+import types.PreviewAspectRatio
 import types.PreviewResolution
+import types.PreviewRotation
+import types.PreviewScale
 
 class CameraPreviewViewModel(
     initialConfig: CameraStartConfig = CameraStartConfig(),
@@ -23,6 +26,9 @@ class CameraPreviewViewModel(
                 previewResolution = initialConfig.previewResolution,
                 mirrorPreview = initialConfig.mirrorPreview,
                 cameraId = initialConfig.cameraId,
+                previewAspectRatio = initialConfig.previewAspectRatio,
+                previewScale = initialConfig.previewScale,
+                previewRotation = initialConfig.previewRotation,
             )
         )
 
@@ -75,7 +81,7 @@ class CameraPreviewViewModel(
             return
         }
 
-        (val lens, val previewFps, val previewResolution, val cameraId) = this.startConfig
+        val previousConfig = this.startConfig
         this.startConfig = startConfig
 
         updateState {
@@ -84,15 +90,19 @@ class CameraPreviewViewModel(
                 previewResolution = startConfig.previewResolution,
                 mirrorPreview = startConfig.mirrorPreview,
                 cameraId = startConfig.cameraId,
+                previewAspectRatio = startConfig.previewAspectRatio,
+                previewScale = startConfig.previewScale,
+                previewRotation = startConfig.previewRotation,
             )
         }
 
         CameraLogger.info("Start config updated: $startConfig")
 
-        val requiresRestart = lens != startConfig.lens ||
-            previewFps != startConfig.previewFps ||
-            previewResolution != startConfig.previewResolution ||
-            cameraId != startConfig.cameraId
+        val requiresRestart = previousConfig.lens != startConfig.lens ||
+            previousConfig.previewFps != startConfig.previewFps ||
+            previousConfig.previewResolution != startConfig.previewResolution ||
+            previousConfig.previewAspectRatio != startConfig.previewAspectRatio ||
+            previousConfig.cameraId != startConfig.cameraId
 
         if (requiresRestart && previewJob?.isActive == true) {
             stopInternal()
@@ -121,6 +131,9 @@ class CameraPreviewViewModel(
                 previewResolution = config.previewResolution,
                 mirrorPreview = config.mirrorPreview,
                 cameraId = config.cameraId,
+                previewAspectRatio = config.previewAspectRatio,
+                previewScale = config.previewScale,
+                previewRotation = config.previewRotation,
             )
         }
 
@@ -233,7 +246,8 @@ class CameraPreviewViewModel(
     }
 
     private fun applyCameraSelection(config: CameraStartConfig) {
-        (val lens, val cameraId) = startConfig
+        val previousLens = startConfig.lens
+        val previousCameraId = startConfig.cameraId
         this.startConfig = config
 
         updateState {
@@ -242,7 +256,7 @@ class CameraPreviewViewModel(
 
         CameraLogger.info("Selecting camera: id=${config.cameraId}, lens=${config.lens}")
 
-        if (cameraId != config.cameraId || lens != config.lens) {
+        if (previousCameraId != config.cameraId || previousLens != config.lens) {
             restartPreviewIfRunning()
         }
     }
@@ -294,6 +308,68 @@ class CameraPreviewViewModel(
         }
 
         CameraLogger.info("Preview mirror updated: $mirrored")
+    }
+
+    /**
+     * Changes the preview aspect ratio. The camera may have to pick a different stream
+     * configuration, so a running preview is restarted.
+     */
+    fun setPreviewAspectRatio(aspectRatio: PreviewAspectRatio) {
+        require(aspectRatio.isValid) {
+            "Unsupported preview aspect ratio: $aspectRatio"
+        }
+
+        val previousAspectRatio = state.value.previewAspectRatio
+        if (previousAspectRatio == aspectRatio) {
+            CameraLogger.debug("Preview aspect ratio unchanged: $aspectRatio")
+            return
+        }
+
+        startConfig = startConfig.copy(previewAspectRatio = aspectRatio)
+
+        updateState {
+            copy(previewAspectRatio = aspectRatio)
+        }
+
+        CameraLogger.info("Switching preview aspect ratio: $previousAspectRatio -> $aspectRatio")
+
+        val wasRunning = previewJob?.isActive == true
+        if (wasRunning) {
+            stopInternal()
+            start()
+        }
+    }
+
+    /** Changes how the preview image is scaled into the viewport without restarting the camera. */
+    fun setPreviewScale(scale: PreviewScale) {
+        if (state.value.previewScale == scale) {
+            CameraLogger.debug("Preview scale unchanged: $scale")
+            return
+        }
+
+        startConfig = startConfig.copy(previewScale = scale)
+
+        updateState {
+            copy(previewScale = scale)
+        }
+
+        CameraLogger.info("Preview scale updated: $scale")
+    }
+
+    /** Rotates the preview image without restarting the camera. */
+    fun setPreviewRotation(rotation: PreviewRotation) {
+        if (state.value.previewRotation == rotation) {
+            CameraLogger.debug("Preview rotation unchanged: $rotation")
+            return
+        }
+
+        startConfig = startConfig.copy(previewRotation = rotation)
+
+        updateState {
+            copy(previewRotation = rotation)
+        }
+
+        CameraLogger.info("Preview rotation updated: $rotation")
     }
 
     override fun onCleared() {

@@ -4,12 +4,12 @@ A Kotlin Multiplatform camera library. Provides a unified API for camera functio
 
 ## Camera Engines
 
-| Platform | Target | Engine | Implementation | Requirements |
-|---|---|---|---|---|
-| Android | Android | CameraX | Kotlin | Android 7.0+  |
-| iOS | iosArm64 / iosSimulatorArm64 | AVFoundation | Kotlin/Native | iOS 15+  |
-| Desktop | JVM| JavaCV / OpenCV | Kotlin/JVM | JDK 17+ |
-| Web | WasmJs / Js| Web Media API | Kotlin/Wasm + JavaScript | Modern Browser |
+| Platform | Engine | Requirements |
+|---|---|---|
+| Android | CameraX | Android 7.0+  |
+| iOS | AVFoundation | iOS 15+  |
+| Desktop | JavaCV / OpenCV | JDK 17+ |
+| Web | Web Media API | Modern Browser |
 
 > Modern browsers supporting WebAssembly GC (WasmGC) and Media Capture API, including Chrome 119+, Edge 119+, Firefox 120+, and Safari 18.2+. Requires HTTPS or localhost.
 
@@ -20,14 +20,15 @@ A Kotlin Multiplatform camera library. Provides a unified API for camera functio
 | **Camera** | | | | |
 | Camera Enumeration | ✅ | ✅ | ✅ | ✅ |
 | Camera Switch | ✅| ✅| ✅| ✅|
+| Multi-Camera Lens | 📝| 📝| 📝| 📝|
 | **Preview** | | | | |
 | Camera Preview | ✅ | ✅ | ✅ | ✅ |
 | Resolution | ✅ | ✅ | ✅ | ✅ |
 | Frame Rate | ✅ | ✅ | ✅ | ✅ |
-| Aspect Ratio | 📝 | 📝 | 📝 | 📝 |
-| Preview Scale | 📝 | 📝 | 📝 | 📝 |
+| Aspect Ratio | ✅ | ✅ | ✅ | ✅ |
+| Preview Scale | ✅ | ✅ | ✅ | ✅ |
 | Preview Mirror | ✅ | ✅ | ✅ | ✅ |
-| Preview Rotation | 📝 | 📝 | 📝 | 📝 |
+| Preview Rotation | ✅ | ✅ | ✅ | ✅ |
 | **Controls** | | | | |
 | Torch | ✅ | ✅ | 🟡 | 🟡 |
 | Zoom | ✅ | ✅ | 🟡 | 🟡 |
@@ -105,9 +106,6 @@ kotlin {
             implementation(libs.kmpcamera.record)
             implementation(libs.kmpcamera.storage)
             implementation(libs.kmpcamera.analysis)
-            
-            // use bundles
-            implementation(libs.kmpcamera.all)
         }
     }
 }
@@ -175,7 +173,37 @@ fun CameraScreen() {
 }
 ```
 
-### 4. Camera Enumeration
+### 4. Preview Appearance
+
+`CameraStartConfig` and `CameraSettings` expose three preview appearance options:
+
+- `previewAspectRatio`: `Auto` (fill available space), `4:3`, `16:9`, `1:1`, `3:4` or `9:16`. A fixed ratio centers a viewport of that ratio inside the preview area. Quarter turns of rotation swap the viewport ratio.
+- `previewScale`: `Fill` (default, crop to cover the viewport) or `Fit` (letterbox to show the complete frame).
+- `previewRotation`: `0°` (default), `90°`, `180°` or `270°` clockwise. Quarter turns swap the layout dimensions so the rotated image fills the viewport.
+
+They can be changed at runtime through `CameraPreviewScope` (`setPreviewAspectRatio`, `setPreviewScale`, `setPreviewRotation`) or persisted with `CameraSettingsStore` (`setPreviewAspectRatio`, `setPreviewScale`, `setPreviewRotation`). Scale and rotation update the preview without restarting the camera; aspect ratio may restart it to let the backend pick a matching stream configuration.
+
+```kotlin
+@Composable
+fun CameraPreviewScale() {
+    val scope = rememberCameraPreviewScope(
+        startConfig = CameraStartConfig(
+            lens = CameraLens.BACK,
+            previewAspectRatio = PreviewAspectRatio.RATIO_16_9,
+            previewScale = PreviewScale.FIT,
+            previewRotation = PreviewRotation.DEGREES_90,
+        ),
+    )
+
+    CameraPreviewScreen(scope = scope, modifier = Modifier.fillMaxSize())
+
+    Button(onClick = { scope.setPreviewScale(PreviewScale.FILL) }) {
+        Text("Fill preview")
+    }
+}
+```
+
+### 5. Camera Enumeration
 
 Use `rememberCameraEnumerator()` to list the camera devices available on the current platform.
 Each `CameraDeviceInfo` carries a platform `id`, a `displayName`, and an optional `lens` (null when
@@ -204,7 +232,7 @@ fun CameraDevicePicker() {
 }
 ```
 
-### 5. Camera Control
+### 6. Camera Control
 
 Use `rememberZoomController()` to control camera zoom. The usage method for the other controllers is the same.
 
@@ -250,7 +278,7 @@ fun CameraFocus() {
 }
 ```
 
-### 6. Capture
+### 7. Capture
 
 Use `rememberCaptureController()` to take photos. `CaptureStoragePolicy` controls whether captured photos stay in memory only (`CaptureStorageMode.MemoryOnly`) or are also saved to the device (`CaptureStorageMode.Device`).
 
@@ -311,7 +339,7 @@ fun HighResCapture() {
 }
 ```
 
-### 7. Frame Analysis
+### 8. Frame Analysis
 
 Use `rememberFrameAnalysisController()` to analyze preview frames. Each frame is converted to a grayscale luminance buffer (`CameraFrame`) and delivered to a `FrameAnalyzer`; `FrameAnalysisState` keeps frame count, measured FPS and brightness metadata in sync.
 
@@ -338,20 +366,16 @@ fun CameraAnalysis() {
 
 ## Notes
 
-- **Camera enumeration:** Android uses Camera2 camera IDs (`CameraManager.cameraIdList`) and CameraX `Camera2Interop` for device selection; iOS uses `AVCaptureDevice.uniqueID`; Desktop probes OpenCV camera indices `0..4` (`BACK` prefers index 0, `FRONT` prefers index 1); Web uses `MediaDevices.enumerateDevices()` `deviceId` with exact device constraints. Web labels are empty until camera permission is granted, and placeholder entries with a blank `deviceId` are omitted. `CameraDeviceInfo.lens` is `null` when the platform cannot report a facing direction (external cameras, Web).
-- **Focus & metering:** Android uses CameraX `FocusMeteringAction` (`FLAG_AF`/`FLAG_AE`/`FLAG_AWB`); iOS sets `focusPointOfInterest`/`exposurePointOfInterest` with auto focus/exposure modes. The normalized point is relative to the displayed preview (top-left origin); values are clamped to `0f..1f`. Desktop and Web stay `Unavailable` because JavaCV/OpenCV frame grabbers and browser Image Capture tracks do not expose focus/metering point control.
-- **Desktop preview:** Uses JavaCV (`OpenCVFrameGrabber`). `BACK` prefers the first camera, `FRONT` prefers the second and falls back to any available camera. Zoom is applied digitally to preview frames.
-- **Desktop torch:** Works only when the OpenCV backend exposes torch control (e.g. macOS AVFoundation). On Windows/Linux it stays `Unavailable`.
-- **Desktop exposure:** EV compensation is not supported. OpenCV frame grabbers only expose backend-specific exposure units, so `exposureCompensation` stays `Unavailable`; manual exposure time and white balance temperature are available on backends that expose `CAP_PROP_EXPOSURE`/`CAP_PROP_WB_TEMPERATURE`.
-- **Manual focus:** `FocusMeteringController.setLinearManualFocus()` takes `0f` (closest) to `1f` (farthest), with `state.manualFocusSupported` reporting availability; `resetManualFocus()` restores continuous AF. Android uses Camera2Interop `CONTROL_AF_MODE_OFF` + `LENS_FOCUS_DISTANCE` (diopters, range from `LENS_INFO_MINIMUM_FOCUS_DISTANCE`); iOS uses `setFocusModeLockedWithLensPosition` (lens position `0..1`); Web uses `focusMode: manual` + `focusDistance` constraints; JVM uses `CAP_PROP_AUTOFOCUS`/`CAP_PROP_FOCUS`, whose raw range is backend-specific (mapped over a typical `0..255` UVC range). Point-of-interest tap-to-focus remains unavailable on JVM/Web.
-- **Manual exposure / ISO / white balance:** These live in `ExposureController` because iOS locks exposure duration and ISO in one call (`setExposureModeCustomWithDuration`) and white balance is the third 3A control. `setExposureTime(ms)`, `setIso()`, `setColorTemperature(kelvin)`, `setAutoExposure()` and `setAutoWhiteBalance()` are no-ops when `state.manualExposureSupported`, `state.isoSupported` or `state.whiteBalanceSupported` is `false`; normalized variants (`setLinearExposureTime`, `setLinearIso`, `setLinearWhiteBalance`) are provided for slider UIs. Android uses Camera2Interop (`CONTROL_AE_MODE_OFF`, `SENSOR_EXPOSURE_TIME`, `SENSOR_SENSITIVITY`, `COLOR_CORRECTION_GAINS`) and requires `MANUAL_SENSOR` capability; Kelvin is converted to RGB gains via an approximate Planckian locus. Web uses `exposureMode`/`exposureTime` (100 µs units), `iso`, `whiteBalanceMode`/`colorTemperature` constraints (mainly Chrome on Android). JVM has no working ISO control (`CAP_PROP_ISO_SPEED` is reserved in OpenCV), and exposes Kelvin only on backends with `CAP_PROP_WB_TEMPERATURE`.
-- **Flash:** `TorchController.flashState` exposes the supported `FlashMode`s (`Off`/`On`/`Auto`) and `setFlashMode()`/`toggleFlash()` select the photo flash, while `setTorch()` still controls the continuous light. Android sets `ImageCapture.flashMode`; iOS records the mode in `CameraFlashModeStore` (core) which `lib/capture` applies to `AVCapturePhotoSettings`, validated against `AVCapturePhotoOutput.supportedFlashModes`; Web uses `ImageCapture.setOptions({ fillLightMode })` and only affects `takePhoto()` captures, so it is partial with the current canvas-based capture. Desktop has no photo flash control.
-- **Web preview:** Video mode by default. Place UI outside the preview area. Use `CameraPreviewCanvasContent` on wasmJs for overlay UI.
-- **Web zoom:** Uses MediaStream Image Capture zoom track constraints. Support varies by browser and camera. Zoom adjustment preserves the track's other constraints so the camera stream stays alive.
-- **Web torch:** Uses the track’s torch constraint for constant flashlight only (not photo flash). Unavailable if the capability is missing.
-- **Web exposure:** Uses the track’s `exposureCompensation` constraint (in EV). Support varies by browser and camera (mainly Chromium on Android); it stays `Unavailable` when the capability is missing. Other track constraints (zoom, torch, resolution) are preserved.
-- **Frame analysis:** Android binds an `ImageAnalysis` use case (target 640×480, `KEEP_ONLY_LATEST`); iOS adds an `AVCaptureVideoDataOutput` in 32-bit BGRA; Desktop reuses the preview `BufferedImage` frames; Web samples the preview video onto a downscaled canvas (max 480 px, up to 15 fps). Analyzer callbacks run on a platform analysis thread (main thread on Web).
-- **High-res capture:** Standard stills follow the preview / low-latency path; `CaptureQuality.HighResolution` requests the largest still the backend can deliver. Android rebuilds the CameraX `ImageCapture` use case with `CAPTURE_MODE_MAXIMIZE_QUALITY` and CameraX's default `HIGHEST_AVAILABLE_STRATEGY` (standard mode targets the preview preset; `AUTO` leaves the choice to CameraX), and exposes the bound size through `ImageCapture.resolutionInfo`. iOS switches the session to `AVCaptureSessionPresetPhoto` and restores the preview preset when disabled. Web uses MediaStream Image Capture `getPhotoCapabilities()` + `takePhoto({ imageWidth, imageHeight })` and mirrors the resulting bitmap on a canvas; browsers without `ImageCapture` fall back to a video frame. Desktop has no separate still stream, so it asks the OpenCV grabber for the largest accepted `CAP_PROP_FRAME_WIDTH`/`CAP_PROP_FRAME_HEIGHT` (3840×2160 → 1280×720), which also enlarges preview/analysis frames and depends on the driver. High-res mode additionally raises JPEG encoding quality (95→100 on Android, 0.75→0.95 on Desktop, 0.92→0.95 on Web) and may take longer to capture.
+- Enumeration: Android: Camera2 IDs + CameraX; iOS: `AVCaptureDevice.uniqueID`; Desktop: OpenCV indices; Web: `deviceId`, no labels before permission.
+- Focus/metering: Supported on Android & iOS (normalized 0–1); unavailable on Desktop & Web.
+- Desktop: JavaCV preview, digital zoom; torch limited to some backends; no EV compensation, partial exposure / WB temp support.
+- Manual focus: Unified 0 (near) – 1 (far); mapped per platform; no tap-to-focus on JVM/Web.
+- Manual exposure / ISO / WB: Managed by `ExposureController`; no-op if unsupported.
+- Flash vs torch: Flash = photo flash; torch = continuous light; Web flash partial, Desktop no photo flash.
+- Web: Video preview by default; zoom / torch / EV depend on browser; frame analysis via downscaled canvas.
+- Preview aspect / scale / rotation: Aspect ratio constrains the viewport and maps to camera constraints where supported (CameraX `AspectRatioStrategy`, Web `getUserMedia` `aspectRatio`, iOS 4:3/16:9 preset family, JVM frame size); scale = Fill/cover or Fit/contain; rotation = 0°/90°/180°/270° clockwise with swapped layout for quarter turns.
+- Frame analysis: Android `ImageAnalysis`, iOS video output, Desktop reuse preview, Web canvas sampling.
+- High-res capture: Request platform’s largest photo, raise JPEG quality; Desktop scales preview + analysis together.
 
 ## Web Camera Test Steps (Edge Remote Debugging)
 

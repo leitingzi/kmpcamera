@@ -2,6 +2,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import types.PreviewRotation
+import types.PreviewScale
 
 @Composable
 actual fun rememberCameraPreviewController(): CameraPreviewController {
@@ -15,6 +17,8 @@ actual fun CameraPreviewContent(
     controller: CameraPreviewController,
     modifier: Modifier,
     mirrorPreview: Boolean,
+    previewScale: PreviewScale,
+    previewRotation: PreviewRotation,
 ) {
     LaunchedEffect(controller, mirrorPreview) {
         controller.setMirrorPreview(mirrorPreview)
@@ -27,6 +31,8 @@ actual fun CameraPreviewContent(
                 controller = controller,
                 modifier = modifier,
                 mirrorPreview = mirrorPreview,
+                previewScale = previewScale,
+                previewRotation = previewRotation,
             )
         }
         PreviewMode.CANVAS -> {
@@ -34,6 +40,8 @@ actual fun CameraPreviewContent(
                 controller = controller,
                 modifier = modifier,
                 mirrorPreview = mirrorPreview,
+                previewScale = previewScale,
+                previewRotation = previewRotation,
             )
         }
     }

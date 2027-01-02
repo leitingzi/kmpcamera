@@ -11,6 +11,7 @@ import org.w3c.dom.mediacapture.MediaStreamConstraints
 import org.w3c.dom.mediacapture.MediaStreamTrack
 import types.CameraLens
 import types.CameraStartConfig
+import types.PreviewAspectRatio
 import types.PreviewResolution
 import kotlin.coroutines.resume
 
@@ -73,6 +74,7 @@ actual class CameraPreviewController {
                 deviceId = cameraId,
                 fps = previewFpsRange.last,
                 resolution = startConfig.previewResolution,
+                aspectRatio = startConfig.previewAspectRatio,
             )
         } ?: cameraConstraints(
             facing = when (startConfig.lens) {
@@ -81,6 +83,7 @@ actual class CameraPreviewController {
             },
             fps = previewFpsRange.last,
             resolution = startConfig.previewResolution,
+            aspectRatio = startConfig.previewAspectRatio,
         )
 
         activeStream?.let(::stopStream)
@@ -162,33 +165,48 @@ private fun cameraConstraints(
     facing: String,
     fps: Int,
     resolution: PreviewResolution,
-): MediaStreamConstraints = cameraConstraintsJs(facing, fps, resolution.width, resolution.height)
+    aspectRatio: PreviewAspectRatio,
+): MediaStreamConstraints = cameraConstraintsJs(
+    facing,
+    fps,
+    resolution.width,
+    resolution.height,
+    aspectRatio.widthRatio,
+    aspectRatio.heightRatio,
+)
 
-@JsFun("(facing, fps, width, height) => ({ video: { facingMode: { ideal: facing }, frameRate: { ideal: fps, max: fps }, ...(width && height ? { width: { ideal: width }, height: { ideal: height } } : {}) }, audio: false })")
+@JsFun("(facing, fps, width, height, ratioWidth, ratioHeight) => ({ video: { facingMode: { ideal: facing }, frameRate: { ideal: fps, max: fps }, ...(width && height ? { width: { ideal: width }, height: { ideal: height } } : {}), ...(ratioWidth && ratioHeight ? { aspectRatio: { ideal: ratioWidth / ratioHeight } } : {}) }, audio: false })")
 private external fun cameraConstraintsJs(
     facing: String,
     fps: Int,
     width: Int?,
     height: Int?,
+    ratioWidth: Int,
+    ratioHeight: Int,
 ): MediaStreamConstraints
 
 private fun cameraConstraintsForDevice(
     deviceId: String,
     fps: Int,
     resolution: PreviewResolution,
+    aspectRatio: PreviewAspectRatio,
 ): MediaStreamConstraints = cameraConstraintsForDeviceJs(
     deviceId,
     fps,
     resolution.width,
     resolution.height,
+    aspectRatio.widthRatio,
+    aspectRatio.heightRatio,
 )
 
-@JsFun("(deviceId, fps, width, height) => ({ video: { deviceId: { exact: deviceId }, frameRate: { ideal: fps, max: fps }, ...(width && height ? { width: { ideal: width }, height: { ideal: height } } : {}) }, audio: false })")
+@JsFun("(deviceId, fps, width, height, ratioWidth, ratioHeight) => ({ video: { deviceId: { exact: deviceId }, frameRate: { ideal: fps, max: fps }, ...(width && height ? { width: { ideal: width }, height: { ideal: height } } : {}), ...(ratioWidth && ratioHeight ? { aspectRatio: { ideal: ratioWidth / ratioHeight } } : {}) }, audio: false })")
 private external fun cameraConstraintsForDeviceJs(
     deviceId: String,
     fps: Int,
     width: Int?,
     height: Int?,
+    ratioWidth: Int,
+    ratioHeight: Int,
 ): MediaStreamConstraints
 
 @JsFun("(video) => { const result = video.play(); if (result && typeof result.catch === 'function') result.catch(() => {}); }")

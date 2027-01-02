@@ -5,6 +5,7 @@ import android.util.Size
 import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.camera2.interop.camera2Interop
 import androidx.camera.core.*
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -18,6 +19,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import types.CameraLens
 import types.CameraStartConfig
+import types.PreviewAspectRatio
+import types.PreviewResolution
 
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
 actual class CameraPreviewController(
@@ -127,27 +130,13 @@ actual class CameraPreviewController(
 
         lens.value = startConfig.cameraId?.let { cameraLensForId(appContext, it) } ?: startConfig.lens
 
-        val resolution = startConfig.previewResolution
         val preview = Preview.Builder().apply {
             setMirrorMode(
                 if (mirrorPreviewValue) MirrorMode.MIRROR_MODE_ON else MirrorMode.MIRROR_MODE_OFF
             )
-            val width = resolution.width
-            val height = resolution.height
-            if (width != null && height != null) {
-                // Treat the preset as a target and fall back to the closest supported size when
-                // the device cannot deliver the exact resolution.
-                setResolutionSelector(
-                    ResolutionSelector.Builder()
-                        .setResolutionStrategy(
-                            ResolutionStrategy(
-                                Size(width, height),
-                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
-                            )
-                        )
-                        .build()
-                )
-            }
+            // Treat the preset as a target and fall back to the closest supported size when
+            // the device cannot deliver the exact resolution or aspect ratio.
+            buildResolutionSelector(startConfig)?.let(::setResolutionSelector)
         }.build().apply {
             setSurfaceProvider { request ->
                 surfaceRequests.value = request
@@ -208,23 +197,61 @@ actual class CameraPreviewController(
             )
             .apply {
                 if (!highRes) {
-                    val width = startConfig.previewResolution.width
-                    val height = startConfig.previewResolution.height
-                    if (width != null && height != null) {
-                        setResolutionSelector(
-                            ResolutionSelector.Builder()
-                                .setResolutionStrategy(
-                                    ResolutionStrategy(
-                                        Size(width, height),
-                                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
-                                    )
-                                )
-                                .build()
-                        )
-                    }
+                    buildResolutionSelector(startConfig)?.let(::setResolutionSelector)
                 }
             }
             .build()
+
+    /**
+     * Builds the resolution selector for the preview and standard still capture.
+     *
+     * A fixed [PreviewAspectRatio] adds a CameraX [AspectRatioStrategy] and constrains the
+     * requested [PreviewResolution] to that ratio (for example `1280x720` at `4:3` becomes
+     * `960x720`). [PreviewAspectRatio.AUTO] keeps the existing resolution-only behavior.
+     */
+    private fun buildResolutionSelector(startConfig: CameraStartConfig): ResolutionSelector? {
+        val aspectRatio = startConfig.previewAspectRatio
+        val resolution: PreviewResolution = startConfig.previewResolution
+        val builder = ResolutionSelector.Builder()
+        var configured = false
+
+        when (aspectRatio) {
+            PreviewAspectRatio.AUTO -> Unit
+            PreviewAspectRatio.RATIO_16_9,
+            PreviewAspectRatio.RATIO_9_16 -> {
+                builder.setAspectRatioStrategy(
+                    AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY
+                )
+                configured = true
+            }
+            PreviewAspectRatio.RATIO_4_3,
+            PreviewAspectRatio.RATIO_3_4,
+            PreviewAspectRatio.RATIO_1_1 -> {
+                // CameraX only exposes 4:3 and 16:9 strategies; 1:1 is closest to 4:3 and
+                // the display viewport applies the exact ratio.
+                builder.setAspectRatioStrategy(
+                    AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
+                )
+                configured = true
+            }
+        }
+
+        val width = resolution.width
+        val height = resolution.height
+        if (width != null && height != null) {
+            val (streamWidth, streamHeight) = aspectRatio.fitStreamSize(width, height)
+                ?: (width to height)
+            builder.setResolutionStrategy(
+                ResolutionStrategy(
+                    Size(streamWidth, streamHeight),
+                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                )
+            )
+            configured = true
+        }
+
+        return if (configured) builder.build() else null
+    }
 
     private fun buildSession(
         startConfig: CameraStartConfig,

@@ -8,4 +8,10 @@ data class CameraState(
     val mirrorPreview: Boolean = false,
     /** Platform camera ID currently selected, or null when selected by [lens]. */
     val cameraId: String? = null,
+    /** Target aspect ratio of the preview viewport. */
+    val previewAspectRatio: PreviewAspectRatio = PreviewAspectRatio.DEFAULT,
+    /** How the preview image is scaled into the viewport. */
+    val previewScale: PreviewScale = PreviewScale.DEFAULT,
+    /** Clockwise rotation applied to the preview image. */
+    val previewRotation: PreviewRotation = PreviewRotation.DEFAULT,
 )

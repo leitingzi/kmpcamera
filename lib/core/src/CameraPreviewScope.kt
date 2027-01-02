@@ -9,7 +9,10 @@ import types.CameraDeviceInfo
 import types.CameraLens
 import types.CameraStartConfig
 import types.CameraState
+import types.PreviewAspectRatio
 import types.PreviewResolution
+import types.PreviewRotation
+import types.PreviewScale
 
 /**
  * Single entry point for a camera preview session: owns the common [CameraPreviewViewModel]
@@ -35,6 +38,13 @@ class CameraPreviewScope internal constructor(
     fun setPreviewResolution(resolution: PreviewResolution) = viewModel.setPreviewResolution(resolution)
 
     fun setMirrorPreview(mirrored: Boolean) = viewModel.setMirrorPreview(mirrored)
+
+    fun setPreviewAspectRatio(aspectRatio: PreviewAspectRatio) =
+        viewModel.setPreviewAspectRatio(aspectRatio)
+
+    fun setPreviewScale(scale: PreviewScale) = viewModel.setPreviewScale(scale)
+
+    fun setPreviewRotation(rotation: PreviewRotation) = viewModel.setPreviewRotation(rotation)
 }
 
 /** Creates and binds a preview scope whose lifetime follows this composition. */

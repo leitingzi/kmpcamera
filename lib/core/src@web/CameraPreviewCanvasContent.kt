@@ -24,6 +24,8 @@ import org.w3c.dom.HTMLCanvasElement
 import org.w3c.dom.HTMLVideoElement
 import org.khronos.webgl.Int32Array
 import org.khronos.webgl.get
+import types.PreviewRotation
+import types.PreviewScale
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -38,6 +40,8 @@ fun CameraPreviewCanvasContent(
     controller: CameraPreviewController,
     modifier: Modifier = Modifier,
     mirrorPreview: Boolean = false,
+    previewScale: PreviewScale = PreviewScale.DEFAULT,
+    previewRotation: PreviewRotation = PreviewRotation.DEFAULT,
 ) {
     val video = remember {
         (document.createElement("video") as HTMLVideoElement).apply {
@@ -160,11 +164,16 @@ fun CameraPreviewCanvasContent(
         modifier = modifier
             .graphicsLayer {
                 scaleX = if (mirrorPreview) -1f else 1f
+                rotationZ = previewRotation.degrees.toFloat()
             }
             .onSizeChanged { previewSize = it }
     ) {
         val bitmap = frame ?: return@Canvas
-        val scale = maxOf(size.width / bitmap.width, size.height / bitmap.height)
+        val scale = if (previewScale == PreviewScale.FILL) {
+            maxOf(size.width / bitmap.width, size.height / bitmap.height)
+        } else {
+            minOf(size.width / bitmap.width, size.height / bitmap.height)
+        }
         val drawWidth = bitmap.width * scale
         val drawHeight = bitmap.height * scale
 

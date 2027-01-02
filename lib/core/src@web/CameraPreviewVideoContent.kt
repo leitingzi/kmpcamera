@@ -10,6 +10,8 @@ import androidx.compose.ui.viewinterop.HtmlElementView
 import kotlinx.browser.document
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLVideoElement
+import types.PreviewRotation
+import types.PreviewScale
 
 /**
  * Video mode: bind the `MediaStream` directly to a visible [HTMLVideoElement] and let the
@@ -27,6 +29,8 @@ fun CameraPreviewVideoContent(
     controller: CameraPreviewController,
     modifier: Modifier = Modifier,
     mirrorPreview: Boolean = false,
+    previewScale: PreviewScale = PreviewScale.DEFAULT,
+    previewRotation: PreviewRotation = PreviewRotation.DEFAULT,
 ) {
     val facingMode by controller.facingMode.collectAsState()
     val nativelyMirrored = facingMode == "user"
@@ -39,17 +43,15 @@ fun CameraPreviewVideoContent(
                     autoplay = true
                     muted = true
                     playsInline = true
-                    style.setProperty("object-fit", "cover")
                     style.setProperty("pointer-events", "none")
                     style.setProperty("transform-origin", "center")
-                    applyVideoMirror(this, flipHorizontally)
+                    applyVideoTransform(this, flipHorizontally, previewScale, previewRotation)
                 }
             },
             modifier = modifier,
             update = { video ->
-                video.style.setProperty("object-fit", "cover")
                 video.style.setProperty("pointer-events", "none")
-                applyVideoMirror(video, flipHorizontally)
+                applyVideoTransform(video, flipHorizontally, previewScale, previewRotation)
                 (video.parentElement as? HTMLElement)?.style?.setProperty("pointer-events", "none")
                 controller.attach(video)
             },
@@ -58,6 +60,22 @@ fun CameraPreviewVideoContent(
     }
 }
 
-private fun applyVideoMirror(video: HTMLVideoElement, mirrored: Boolean) {
-    video.style.setProperty("transform", if (mirrored) "scaleX(-1)" else "none")
+private fun applyVideoTransform(
+    video: HTMLVideoElement,
+    mirrored: Boolean,
+    previewScale: PreviewScale,
+    previewRotation: PreviewRotation,
+) {
+    video.style.setProperty(
+        "object-fit",
+        if (previewScale == PreviewScale.FILL) "cover" else "contain",
+    )
+    val transforms = buildList {
+        if (previewRotation.degrees != 0) add("rotate(${previewRotation.degrees}deg)")
+        if (mirrored) add("scaleX(-1)")
+    }
+    video.style.setProperty(
+        "transform",
+        if (transforms.isEmpty()) "none" else transforms.joinToString(" "),
+    )
 }

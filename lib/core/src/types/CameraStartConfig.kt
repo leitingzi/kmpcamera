@@ -11,6 +11,12 @@ data class CameraStartConfig(
      * instead of choosing one by [lens]; when null, [lens] determines the camera.
      */
     val cameraId: String? = null,
+    /** Target aspect ratio of the preview viewport. Defaults to [PreviewAspectRatio.AUTO]. */
+    val previewAspectRatio: PreviewAspectRatio = PreviewAspectRatio.DEFAULT,
+    /** How the preview image is scaled into the viewport. Defaults to [PreviewScale.DEFAULT]. */
+    val previewScale: PreviewScale = PreviewScale.DEFAULT,
+    /** Clockwise rotation applied to the preview image. Defaults to [PreviewRotation.DEFAULT]. */
+    val previewRotation: PreviewRotation = PreviewRotation.DEFAULT,
 ) {
     init {
         checkPreviewFps()

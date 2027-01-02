@@ -10,6 +10,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import types.PreviewRotation
+import types.PreviewScale
 
 @Composable
 actual fun rememberCameraPreviewController(): CameraPreviewController {
@@ -22,6 +24,8 @@ actual fun CameraPreviewContent(
     controller: CameraPreviewController,
     modifier: Modifier,
     mirrorPreview: Boolean,
+    previewScale: PreviewScale,
+    previewRotation: PreviewRotation,
 ) {
     LaunchedEffect(controller, mirrorPreview) {
         controller.setMirrorPreview(mirrorPreview)
@@ -43,8 +47,13 @@ actual fun CameraPreviewContent(
             contentDescription = null,
             modifier = modifier.graphicsLayer {
                 scaleX = if (mirrorPreview) -1f else 1f
+                rotationZ = previewRotation.degrees.toFloat()
             },
-            contentScale = ContentScale.Crop
+            contentScale = if (previewScale == PreviewScale.FILL) {
+                ContentScale.Crop
+            } else {
+                ContentScale.Fit
+            },
         )
     }
 }

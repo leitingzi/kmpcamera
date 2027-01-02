@@ -2,20 +2,28 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.cValue
 import platform.AVFoundation.AVCaptureSession
 import platform.AVFoundation.AVCaptureVideoPreviewLayer
+import platform.AVFoundation.AVLayerVideoGravityResizeAspect
 import platform.AVFoundation.AVLayerVideoGravityResizeAspectFill
 import platform.CoreGraphics.CGRect
 import platform.UIKit.UIColor
 import platform.UIKit.UIView
+import types.PreviewScale
 
 @OptIn(ExperimentalForeignApi::class)
 internal class CameraPreviewUIView(
     initialSession: AVCaptureSession?,
     initialMirrorPreview: Boolean = false,
+    initialPreviewScale: PreviewScale = PreviewScale.DEFAULT,
 ): UIView(frame = cValue<CGRect>()) {
 
-    private val previewLayer = AVCaptureVideoPreviewLayer().apply {
-        videoGravity = AVLayerVideoGravityResizeAspectFill
-    }
+    private val previewLayer = AVCaptureVideoPreviewLayer()
+
+    var previewScale: PreviewScale = initialPreviewScale
+        set(value) {
+            if (field == value) return
+            field = value
+            applyScale()
+        }
 
     var mirrorPreview: Boolean = false
         set(value) {
@@ -34,9 +42,18 @@ internal class CameraPreviewUIView(
     init {
         backgroundColor = UIColor.blackColor
         layer.addSublayer(previewLayer)
+        applyScale()
         mirrorPreview = initialMirrorPreview
         previewLayer.session = initialSession
         applyMirror()
+    }
+
+    private fun applyScale() {
+        previewLayer.videoGravity = if (previewScale == PreviewScale.FILL) {
+            AVLayerVideoGravityResizeAspectFill
+        } else {
+            AVLayerVideoGravityResizeAspect
+        }
     }
 
     override fun layoutSubviews() {

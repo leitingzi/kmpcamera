@@ -9,6 +9,7 @@ import platform.CoreVideo.kCVPixelBufferPixelFormatTypeKey
 import platform.CoreVideo.kCVPixelFormatType_32BGRA
 import types.CameraLens
 import types.CameraStartConfig
+import types.PreviewAspectRatio
 import types.PreviewResolution
 import kotlin.math.abs
 
@@ -133,9 +134,13 @@ actual class CameraPreviewController {
                 addOutput(videoOutput)
             }
 
-            // Pick the supported capture preset closest to the requested resolution. AUTO keeps
-            // the high-quality default instead of constraining the capture session.
-            val targetPreset = resolveSessionPreset(this, startConfig.previewResolution)
+            // Pick the supported capture preset closest to the requested resolution and aspect
+            // ratio. AUTO keeps the high-quality default instead of constraining the session.
+            val targetPreset = resolveSessionPreset(
+                session = this,
+                resolution = startConfig.previewResolution,
+                aspectRatio = startConfig.previewAspectRatio,
+            )
             if (canSetSessionPreset(targetPreset)) {
                 sessionPreset = targetPreset
             }
@@ -181,24 +186,52 @@ private val IOS_SESSION_PRESETS = listOf(
 private fun resolveSessionPreset(
     session: AVCaptureSession,
     resolution: PreviewResolution,
+    aspectRatio: PreviewAspectRatio = PreviewAspectRatio.AUTO,
 ): AVCaptureSessionPreset {
-    if (resolution.isAuto) {
+    val supported = IOS_SESSION_PRESETS.filter { [preset, _] -> session.canSetSessionPreset(preset) }
+    val ratio = aspectRatio.ratio
+
+    if (resolution.isAuto && ratio == null) {
         return AVCaptureSessionPresetHigh
+    }
+
+    val candidates = if (ratio != null) {
+        // iOS presets only cover 4:3 and 16:9 families; map other ratios (e.g. 1:1) to the
+        // closest family and let the display viewport apply the exact ratio.
+        val normalized = if (ratio >= 1f) ratio else 1f / ratio
+        val targetRatio = if (abs(normalized - 16f / 9f) < abs(normalized - 4f / 3f)) {
+            16f / 9f
+        } else {
+            4f / 3f
+        }
+        supported.filter { [_, size] ->
+            abs(size.width.toFloat() / size.height.toFloat() - targetRatio) < 0.05f
+        }.ifEmpty { supported }
+    } else {
+        supported
+    }
+
+    if (resolution.isAuto) {
+        val targetArea = 1280L * 720L
+        val bestForAuto = candidates.minByOrNull { [_, size] ->
+            abs(size.width.toLong() * size.height.toLong() - targetArea)
+        }
+        return bestForAuto?.first
+            ?: AVCaptureSessionPresetHigh.takeIf { session.canSetSessionPreset(it) }
+            ?: session.sessionPreset
     }
 
     val targetWidth = resolution.width ?: return AVCaptureSessionPresetHigh
     val targetHeight = resolution.height ?: return AVCaptureSessionPresetHigh
     val targetArea = targetWidth.toLong() * targetHeight.toLong()
 
-    val best = IOS_SESSION_PRESETS
-        .filter { [preset, _] -> session.canSetSessionPreset(preset) }
-        .minByOrNull { [_, size] ->
-            val area = size.width.toLong() * size.height.toLong()
-            val areaDelta = abs(area - targetArea)
-            val dimensionDelta =
-                abs(size.width - targetWidth).toLong() + abs(size.height - targetHeight).toLong()
-            areaDelta * 1000L + dimensionDelta
-        }
+    val best = candidates.minByOrNull { [_, size] ->
+        val area = size.width.toLong() * size.height.toLong()
+        val areaDelta = abs(area - targetArea)
+        val dimensionDelta =
+            abs(size.width - targetWidth).toLong() + abs(size.height - targetHeight).toLong()
+        areaDelta * 1000L + dimensionDelta
+    }
 
     return best?.first
         ?: AVCaptureSessionPresetHigh.takeIf { session.canSetSessionPreset(it) }

@@ -87,6 +87,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import org.example.kmpcamera.getPlatform
 import rememberCameraEnumerator
@@ -132,7 +134,10 @@ import types.CameraLens
 import types.CameraPreviewState
 import types.CameraStartConfig
 import types.CameraState
+import types.PreviewAspectRatio
 import types.PreviewResolution
+import types.PreviewRotation
+import types.PreviewScale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -222,6 +227,9 @@ fun CameraPreview() {
         cameras = try {
             enumerator.enumerate()
         } catch (t: Throwable) {
+            if (t is CancellationException) {
+                ensureActive()
+            }
             CameraLogger.warn("Camera enumeration failed: ${t.message}", t)
             emptyList()
         }
@@ -231,6 +239,9 @@ fun CameraPreview() {
         lens,
         settings.previewResolution,
         settings.mirrorPreview,
+        settings.previewAspectRatio,
+        settings.previewScale,
+        settings.previewRotation,
         config.previewFps,
         config.cameraId,
     ) {
@@ -240,6 +251,9 @@ fun CameraPreview() {
             previewResolution = settings.previewResolution,
             mirrorPreview = settings.mirrorPreview,
             cameraId = config.cameraId,
+            previewAspectRatio = settings.previewAspectRatio,
+            previewScale = settings.previewScale,
+            previewRotation = settings.previewRotation,
         )
     }
     val camera = rememberCameraPreviewScope(startConfig = startConfig)
@@ -701,6 +715,9 @@ private fun PreviewFeaturePage(
         FeatureRow("Lens", states.cameraState.lens.name)
         FeatureRow("Camera ID", states.cameraState.cameraId ?: "Auto (by lens)")
         FeatureRow("Resolution", states.cameraState.previewResolution.displayName)
+        FeatureRow("Aspect ratio", states.cameraState.previewAspectRatio.displayName)
+        FeatureRow("Scale", states.cameraState.previewScale.displayName)
+        FeatureRow("Rotation", states.cameraState.previewRotation.displayName)
         FeatureRow("Mirror", states.cameraState.mirrorPreview.toString())
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -724,6 +741,13 @@ private fun PreviewFeaturePage(
         ResolutionSelector(
             previewResolution = states.settings.previewResolution,
             onPreviewResolutionChange = session.settingsStore::setPreviewResolution,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        PreviewTransformSettings(
+            settings = states.settings,
+            onAspectRatioChange = session.settingsStore::setPreviewAspectRatio,
+            onScaleChange = session.settingsStore::setPreviewScale,
+            onRotationChange = session.settingsStore::setPreviewRotation,
         )
         FeatureSwitchRow(
             label = "Mirror preview",
@@ -793,6 +817,24 @@ private fun PreviewFeaturePage(
             }
             FeatureActionButton("Toggle mirror") {
                 session.camera.setMirrorPreview(!states.cameraState.mirrorPreview)
+            }
+            FeatureActionButton("Cycle aspect") {
+                val options = PreviewAspectRatio.options
+                val index = options.indexOf(states.cameraState.previewAspectRatio)
+                session.camera.setPreviewAspectRatio(options[(index + 1) % options.size])
+            }
+            FeatureActionButton("Toggle scale") {
+                val next = if (states.cameraState.previewScale == PreviewScale.FILL) {
+                    PreviewScale.FIT
+                } else {
+                    PreviewScale.FILL
+                }
+                session.camera.setPreviewScale(next)
+            }
+            FeatureActionButton("Rotate +90°") {
+                val options = PreviewRotation.options
+                val index = options.indexOf(states.cameraState.previewRotation)
+                session.camera.setPreviewRotation(options[(index + 1) % options.size])
             }
             FeatureActionButton("Reload settings", onClick = session.settingsStore::reload)
         }
@@ -1654,6 +1696,55 @@ private fun FeatureSlider(
                 onValueChange(newValue)
             },
             modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun PreviewTransformSettings(
+    settings: CameraSettings,
+    onAspectRatioChange: (PreviewAspectRatio) -> Unit,
+    onScaleChange: (PreviewScale) -> Unit,
+    onRotationChange: (PreviewRotation) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "Aspect ratio",
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.6f),
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        FeatureChoiceRow(
+            options = PreviewAspectRatio.options,
+            selected = settings.previewAspectRatio,
+            label = { it.displayName },
+            onSelect = onAspectRatioChange,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Preview scale",
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.6f),
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        FeatureChoiceRow(
+            options = PreviewScale.options,
+            selected = settings.previewScale,
+            label = { it.displayName },
+            onSelect = onScaleChange,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Preview rotation",
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.6f),
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        FeatureChoiceRow(
+            options = PreviewRotation.options,
+            selected = settings.previewRotation,
+            label = { it.displayName },
+            onSelect = onRotationChange,
         )
     }
 }
