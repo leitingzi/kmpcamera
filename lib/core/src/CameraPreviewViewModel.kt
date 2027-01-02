@@ -7,6 +7,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import types.CameraDeviceInfo
 import types.CameraLens
+import types.CameraLensInfo
 import types.CameraPreviewState
 import types.CameraStartConfig
 import types.CameraState
@@ -26,6 +27,7 @@ class CameraPreviewViewModel(
                 previewResolution = initialConfig.previewResolution,
                 mirrorPreview = initialConfig.mirrorPreview,
                 cameraId = initialConfig.cameraId,
+                physicalLensId = initialConfig.physicalLensId,
                 previewAspectRatio = initialConfig.previewAspectRatio,
                 previewScale = initialConfig.previewScale,
                 previewRotation = initialConfig.previewRotation,
@@ -90,6 +92,7 @@ class CameraPreviewViewModel(
                 previewResolution = startConfig.previewResolution,
                 mirrorPreview = startConfig.mirrorPreview,
                 cameraId = startConfig.cameraId,
+                physicalLensId = startConfig.physicalLensId,
                 previewAspectRatio = startConfig.previewAspectRatio,
                 previewScale = startConfig.previewScale,
                 previewRotation = startConfig.previewRotation,
@@ -102,7 +105,8 @@ class CameraPreviewViewModel(
             previousConfig.previewFps != startConfig.previewFps ||
             previousConfig.previewResolution != startConfig.previewResolution ||
             previousConfig.previewAspectRatio != startConfig.previewAspectRatio ||
-            previousConfig.cameraId != startConfig.cameraId
+            previousConfig.cameraId != startConfig.cameraId ||
+            previousConfig.physicalLensId != startConfig.physicalLensId
 
         if (requiresRestart && previewJob?.isActive == true) {
             stopInternal()
@@ -131,6 +135,7 @@ class CameraPreviewViewModel(
                 previewResolution = config.previewResolution,
                 mirrorPreview = config.mirrorPreview,
                 cameraId = config.cameraId,
+                physicalLensId = config.physicalLensId,
                 previewAspectRatio = config.previewAspectRatio,
                 previewScale = config.previewScale,
                 previewRotation = config.previewRotation,
@@ -215,23 +220,31 @@ class CameraPreviewViewModel(
         previewJob = null
     }
 
-    /** Selects a camera by lens, clearing any specific [CameraStartConfig.cameraId] selection. */
+    /**
+     * Selects a camera by lens, clearing any specific [CameraStartConfig.cameraId] or
+     * [CameraStartConfig.physicalLensId] selection.
+     */
     fun setLens(lens: CameraLens) {
-        if (state.value.lens == lens && startConfig.cameraId == null) {
+        if (state.value.lens == lens && startConfig.cameraId == null && startConfig.physicalLensId == null) {
             CameraLogger.debug("Lens unchanged: $lens")
             return
         }
 
         CameraLogger.info("Switching lens: ${state.value.lens} -> $lens")
-        applyCameraSelection(startConfig.copy(lens = lens, cameraId = null))
+        applyCameraSelection(startConfig.copy(lens = lens, cameraId = null, physicalLensId = null))
     }
 
-    /** Selects a specific enumerated camera, keeping its lens hint for facing-dependent behavior. */
-    fun setCamera(device: CameraDeviceInfo) {
+    /**
+     * Selects a specific enumerated camera, keeping its lens hint for facing-dependent behavior.
+     * A specific [physicalLens] selects one of the camera's multi-camera lenses; null falls back
+     * to the camera's default lens.
+     */
+    fun setCamera(device: CameraDeviceInfo, physicalLens: CameraLensInfo? = null) {
         applyCameraSelection(
             startConfig.copy(
                 cameraId = device.id,
                 lens = device.lens ?: startConfig.lens,
+                physicalLensId = physicalLens?.id,
             )
         )
     }
@@ -242,21 +255,54 @@ class CameraPreviewViewModel(
             CameraLogger.debug("Camera ID unchanged: $cameraId")
             return
         }
-        applyCameraSelection(startConfig.copy(cameraId = cameraId))
+        applyCameraSelection(startConfig.copy(cameraId = cameraId, physicalLensId = null))
     }
+
+    /** Selects a physical lens of the current camera, or clears it when null. */
+    fun setPhysicalLensId(physicalLensId: String?) {
+        if (startConfig.physicalLensId == physicalLensId) {
+            CameraLogger.debug("Physical lens unchanged: $physicalLensId")
+            return
+        }
+
+        val config = startConfig.copy(physicalLensId = physicalLensId)
+        this.startConfig = config
+
+        updateState {
+            copy(physicalLensId = physicalLensId)
+        }
+
+        CameraLogger.info("Selecting physical lens: id=$physicalLensId")
+
+        restartPreviewIfRunning()
+    }
+
+    /** Selects a physical lens from [CameraDeviceInfo.lenses], or clears it when null. */
+    fun setPhysicalLens(lens: CameraLensInfo?) = setPhysicalLensId(lens?.id)
 
     private fun applyCameraSelection(config: CameraStartConfig) {
         val previousLens = startConfig.lens
         val previousCameraId = startConfig.cameraId
+        val previousPhysicalLensId = startConfig.physicalLensId
         this.startConfig = config
 
         updateState {
-            copy(lens = config.lens, cameraId = config.cameraId)
+            copy(
+                lens = config.lens,
+                cameraId = config.cameraId,
+                physicalLensId = config.physicalLensId,
+            )
         }
 
-        CameraLogger.info("Selecting camera: id=${config.cameraId}, lens=${config.lens}")
+        CameraLogger.info(
+            "Selecting camera: id=${config.cameraId}, lens=${config.lens}, " +
+                "physicalLensId=${config.physicalLensId}"
+        )
 
-        if (previousCameraId != config.cameraId || previousLens != config.lens) {
+        if (previousCameraId != config.cameraId ||
+            previousLens != config.lens ||
+            previousPhysicalLensId != config.physicalLensId
+        ) {
             restartPreviewIfRunning()
         }
     }

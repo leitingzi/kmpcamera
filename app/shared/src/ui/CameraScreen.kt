@@ -131,6 +131,7 @@ import type.VideoSaveState
 import type.ZoomState
 import types.CameraDeviceInfo
 import types.CameraLens
+import types.CameraLensInfo
 import types.CameraPreviewState
 import types.CameraStartConfig
 import types.CameraState
@@ -159,6 +160,7 @@ private enum class CameraFeaturePage(val label: String) {
 private data class CameraTestConfig(
     val previewFps: IntRange = 15..24,
     val cameraId: String? = null,
+    val physicalLensId: String? = null,
     val storageMode: CaptureStorageMode = CaptureStorageMode.Device,
     val storageTarget: PhotoStorageTarget = PhotoStorageTarget.AppInternal,
     val recordStorageMode: RecordStorageMode = RecordStorageMode.MemoryOnly,
@@ -244,6 +246,7 @@ fun CameraPreview() {
         settings.previewRotation,
         config.previewFps,
         config.cameraId,
+        config.physicalLensId,
     ) {
         CameraStartConfig(
             lens = lens,
@@ -251,6 +254,7 @@ fun CameraPreview() {
             previewResolution = settings.previewResolution,
             mirrorPreview = settings.mirrorPreview,
             cameraId = config.cameraId,
+            physicalLensId = config.physicalLensId,
             previewAspectRatio = settings.previewAspectRatio,
             previewScale = settings.previewScale,
             previewRotation = settings.previewRotation,
@@ -364,17 +368,33 @@ fun CameraPreview() {
     )
     val onSwitchLens = {
         lens = if (lens == CameraLens.BACK) CameraLens.FRONT else CameraLens.BACK
-        config = config.copy(cameraId = null)
+        config = config.copy(cameraId = null, physicalLensId = null)
     }
     val onRefreshCameras = { enumerationVersion += 1 }
     val onSelectCamera: (CameraDeviceInfo) -> Unit = { device ->
         device.lens?.let { lens = it }
-        config = config.copy(cameraId = device.id)
+        config = config.copy(cameraId = device.id, physicalLensId = null)
         session.camera.setCamera(device)
     }
     val onClearCameraSelection = {
-        config = config.copy(cameraId = null)
+        config = config.copy(cameraId = null, physicalLensId = null)
         session.camera.setCameraId(null)
+    }
+    val onSelectPhysicalLens: (CameraLensInfo) -> Unit = { physicalLens ->
+        val device = cameras.firstOrNull { it.id == config.cameraId }
+            ?: cameras.firstOrNull { physicalLens in it.lenses }
+        if (device != null) {
+            device.lens?.let { lens = it }
+            config = config.copy(cameraId = device.id, physicalLensId = physicalLens.id)
+            session.camera.setCamera(device, physicalLens)
+        } else {
+            config = config.copy(physicalLensId = physicalLens.id)
+            session.camera.setPhysicalLens(physicalLens)
+        }
+    }
+    val onClearPhysicalLens = {
+        config = config.copy(physicalLensId = null)
+        session.camera.setPhysicalLensId(null)
     }
 
     CameraPreviewLayout(
@@ -405,6 +425,8 @@ fun CameraPreview() {
                 onRefreshCameras = onRefreshCameras,
                 onSelectCamera = onSelectCamera,
                 onClearCameraSelection = onClearCameraSelection,
+                onSelectPhysicalLens = onSelectPhysicalLens,
+                onClearPhysicalLens = onClearPhysicalLens,
                 logLevel = logLevel,
                 onLogLevelChange = { level ->
                     logLevel = level
@@ -583,6 +605,8 @@ private fun CameraFeaturePanel(
     onRefreshCameras: () -> Unit,
     onSelectCamera: (CameraDeviceInfo) -> Unit,
     onClearCameraSelection: () -> Unit,
+    onSelectPhysicalLens: (CameraLensInfo) -> Unit,
+    onClearPhysicalLens: () -> Unit,
     logLevel: LogLevel,
     onLogLevelChange: (LogLevel) -> Unit,
     zoomSliderState: SliderState,
@@ -646,6 +670,8 @@ private fun CameraFeaturePanel(
                         onRefreshCameras = onRefreshCameras,
                         onSelectCamera = onSelectCamera,
                         onClearCameraSelection = onClearCameraSelection,
+                        onSelectPhysicalLens = onSelectPhysicalLens,
+                        onClearPhysicalLens = onClearPhysicalLens,
                         onSwitchLens = onSwitchLens,
                         onStart = onStart,
                         onStop = onStop,
@@ -706,6 +732,8 @@ private fun PreviewFeaturePage(
     onRefreshCameras: () -> Unit,
     onSelectCamera: (CameraDeviceInfo) -> Unit,
     onClearCameraSelection: () -> Unit,
+    onSelectPhysicalLens: (CameraLensInfo) -> Unit,
+    onClearPhysicalLens: () -> Unit,
     onSwitchLens: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
@@ -714,6 +742,7 @@ private fun PreviewFeaturePage(
         FeatureRow("Preview", cameraPreviewStateLabel(states.cameraState.previewState))
         FeatureRow("Lens", states.cameraState.lens.name)
         FeatureRow("Camera ID", states.cameraState.cameraId ?: "Auto (by lens)")
+        FeatureRow("Physical lens", states.cameraState.physicalLensId ?: "Auto (default)")
         FeatureRow("Resolution", states.cameraState.previewResolution.displayName)
         FeatureRow("Aspect ratio", states.cameraState.previewAspectRatio.displayName)
         FeatureRow("Scale", states.cameraState.previewScale.displayName)
@@ -799,6 +828,35 @@ private fun PreviewFeaturePage(
         }
     }
 
+    FeatureSection("Multi-camera lens") {
+        val selectedCamera = cameras.firstOrNull { it.id == states.cameraState.cameraId }
+        val lensOptions = selectedCamera?.lenses
+            ?: cameras.firstOrNull { it.lens == states.cameraState.lens && it.lenses.isNotEmpty() }?.lenses
+            ?: emptyList()
+        if (lensOptions.isEmpty()) {
+            Text(
+                text = "No physical lenses exposed on this camera",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.6f),
+            )
+        } else {
+            Text(
+                text = "Switch the selected camera to a physical lens.",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.6f),
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            FeatureChoiceRow(
+                options = listOf<CameraLensInfo?>(null) + lensOptions,
+                selected = lensOptions.firstOrNull { it.id == states.cameraState.physicalLensId },
+                label = { lens -> lens?.displayName ?: "Auto" },
+                onSelect = { lens ->
+                    if (lens == null) onClearPhysicalLens() else onSelectPhysicalLens(lens)
+                },
+            )
+        }
+    }
+
     FeatureSection("Scope API (runtime, not persisted)") {
         Text(
             text = "Direct scope calls are replaced by the next persisted settings change.",
@@ -873,7 +931,8 @@ private fun CameraDeviceItem(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "${device.lens?.name ?: "Unknown lens"} · ${device.id}",
+                text = "${device.lens?.name ?: "Unknown lens"} · ${device.id}" +
+                    if (device.lenses.isNotEmpty()) " · ${device.lenses.size} lenses" else "",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White.copy(alpha = 0.6f),
                 maxLines = 1,

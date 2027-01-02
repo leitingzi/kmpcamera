@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.StateFlow
 import types.CameraDeviceInfo
 import types.CameraLens
+import types.CameraLensInfo
 import types.CameraStartConfig
 import types.CameraState
 import types.PreviewAspectRatio
@@ -33,7 +34,14 @@ class CameraPreviewScope internal constructor(
 
     fun setCamera(device: CameraDeviceInfo) = viewModel.setCamera(device)
 
+    fun setCamera(device: CameraDeviceInfo, physicalLens: CameraLensInfo?) =
+        viewModel.setCamera(device, physicalLens)
+
     fun setCameraId(cameraId: String?) = viewModel.setCameraId(cameraId)
+
+    fun setPhysicalLens(lens: CameraLensInfo?) = viewModel.setPhysicalLens(lens)
+
+    fun setPhysicalLensId(physicalLensId: String?) = viewModel.setPhysicalLensId(physicalLensId)
 
     fun setPreviewResolution(resolution: PreviewResolution) = viewModel.setPreviewResolution(resolution)
 

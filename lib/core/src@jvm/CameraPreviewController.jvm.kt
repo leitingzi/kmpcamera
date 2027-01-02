@@ -39,6 +39,11 @@ actual class CameraPreviewController {
         stop()
 
         mirrorPreview.value = startConfig.mirrorPreview
+        if (startConfig.physicalLensId != null) {
+            CameraLogger.warn(
+                "Physical lens selection is not supported on JVM; ignoring ${startConfig.physicalLensId}"
+            )
+        }
         val opened = openCamera(
             cameraId = startConfig.cameraId,
             lens = startConfig.lens,

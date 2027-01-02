@@ -1,5 +1,6 @@
 import android.content.Context
 import android.hardware.camera2.CaptureRequest
+import android.os.Build
 import android.util.Range
 import android.util.Size
 import androidx.camera.camera2.interop.Camera2Interop
@@ -60,6 +61,7 @@ actual class CameraPreviewController(
     private var mirrorPreviewValue: Boolean = false
     private var activeStartConfig: CameraStartConfig? = null
     private var activeCameraSelector: CameraSelector? = null
+    private var activePhysicalLensId: String? = null
     private var highResCaptureEnabled = false
 
     /**
@@ -103,7 +105,8 @@ actual class CameraPreviewController(
         sessionConfig?.let { provider.unbind(it) }
 
         try {
-            val capture = buildImageCapture(startConfig, enabled).apply { this.flashMode = flashMode }
+            val capture = buildImageCapture(startConfig, enabled, activePhysicalLensId)
+                .apply { this.flashMode = flashMode }
             val session = buildSession(startConfig, preview, capture, imageAnalysis, videoCapture)
             sessionConfig = session
             imageCapture.value = capture
@@ -127,10 +130,13 @@ actual class CameraPreviewController(
         cameraProvider = provider
         activeStartConfig = startConfig
         activeCameraSelector = resolveCameraSelector(provider, startConfig)
+        val physicalLensId = resolvePhysicalLensId(provider, startConfig)
+        activePhysicalLensId = physicalLensId
 
         lens.value = startConfig.cameraId?.let { cameraLensForId(appContext, it) } ?: startConfig.lens
 
         val preview = Preview.Builder().apply {
+            withPhysicalLens(physicalLensId)
             setMirrorMode(
                 if (mirrorPreviewValue) MirrorMode.MIRROR_MODE_ON else MirrorMode.MIRROR_MODE_OFF
             )
@@ -144,10 +150,11 @@ actual class CameraPreviewController(
         }
         this.preview = preview
 
-        val imageCapture = buildImageCapture(startConfig, highResCaptureEnabled)
+        val imageCapture = buildImageCapture(startConfig, highResCaptureEnabled, physicalLensId)
         this.imageCapture.value = imageCapture
 
         val imageAnalysis = ImageAnalysis.Builder()
+            .apply { withPhysicalLens(physicalLensId) }
             .setResolutionSelector(
                 ResolutionSelector.Builder()
                     .setResolutionStrategy(
@@ -168,6 +175,7 @@ actual class CameraPreviewController(
             )
             .build()
         val videoCapture = VideoCapture.Builder(recorder)
+            .apply { withPhysicalLens(physicalLensId) }
             .setMirrorMode(
                 if (mirrorPreviewValue) MirrorMode.MIRROR_MODE_ON else MirrorMode.MIRROR_MODE_OFF
             )
@@ -186,8 +194,13 @@ actual class CameraPreviewController(
      * leave the selector unset so CameraX uses its default `HIGHEST_AVAILABLE_STRATEGY`.
      * `PreviewResolution.AUTO` delegates the standard choice to the platform as well.
      */
-    private fun buildImageCapture(startConfig: CameraStartConfig, highRes: Boolean): ImageCapture =
+    private fun buildImageCapture(
+        startConfig: CameraStartConfig,
+        highRes: Boolean,
+        physicalLensId: String?,
+    ): ImageCapture =
         ImageCapture.Builder()
+            .apply { withPhysicalLens(physicalLensId) }
             .setCaptureMode(
                 if (highRes) {
                     ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
@@ -289,12 +302,77 @@ actual class CameraPreviewController(
         return Camera2Interop.getCameraSelectorFromCameraId(cameraId)
     }
 
+    /**
+     * Resolves the physical camera ID to apply to all use cases. Physical lens selection is a
+     * Camera2 logical multi-camera feature available on Android 9+; invalid IDs on a capable
+     * logical camera fail like an unknown camera ID, while unsupported devices fall back to the
+     * camera's default lens.
+     */
+    private fun resolvePhysicalLensId(
+        provider: ProcessCameraProvider,
+        startConfig: CameraStartConfig,
+    ): String? {
+        val requested = startConfig.physicalLensId ?: return null
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            CameraLogger.warn("Physical lens selection requires Android 9+; ignoring $requested")
+            return null
+        }
+
+        val logicalCameraId = resolveLogicalCameraId(provider, startConfig)
+        if (logicalCameraId == null) {
+            CameraLogger.warn("No logical camera found for physical lens $requested")
+            return null
+        }
+
+        if (requested !in physicalCameraIdsForId(appContext, logicalCameraId)) {
+            throw IllegalStateException("Physical lens not found: $requested")
+        }
+
+        CameraLogger.info("Using physical lens $requested on logical camera $logicalCameraId")
+        return requested
+    }
+
+    /** Logical Camera2 camera ID selected by [startConfig], or null when it cannot be resolved. */
+    private fun resolveLogicalCameraId(
+        provider: ProcessCameraProvider,
+        startConfig: CameraStartConfig,
+    ): String? {
+        startConfig.cameraId?.let { return it }
+        return provider.availableCameraInfos
+            .asSequence()
+            .mapNotNull { info ->
+                val id = runCatching { Camera2Interop.getCameraId(info) }.getOrNull()
+                    ?: return@mapNotNull null
+                id to cameraLensForId(appContext, id)
+            }
+            .firstOrNull { (_, lens) -> lens == startConfig.lens }
+            ?.first
+    }
+
+    /** Forces use case output through the requested physical lens when one is selected. */
+    private fun Preview.Builder.withPhysicalLens(physicalLensId: String?) = apply {
+        if (physicalLensId != null) camera2Interop { physicalCameraId = physicalLensId }
+    }
+
+    private fun ImageCapture.Builder.withPhysicalLens(physicalLensId: String?) = apply {
+        if (physicalLensId != null) camera2Interop { physicalCameraId = physicalLensId }
+    }
+
+    private fun ImageAnalysis.Builder.withPhysicalLens(physicalLensId: String?) = apply {
+        if (physicalLensId != null) camera2Interop { physicalCameraId = physicalLensId }
+    }
+
+    private fun VideoCapture.Builder<Recorder>.withPhysicalLens(physicalLensId: String?) = apply {
+        if (physicalLensId != null) camera2Interop { physicalCameraId = physicalLensId }
+    }
+
     actual fun stop() {
         sessionConfig?.let { cameraProvider?.unbind(it) }
         sessionConfig = null
         cameraProvider = null
         activeStartConfig = null
         activeCameraSelector = null
+        activePhysicalLensId = null
         preview = null
         camera.value = null
         imageCapture.value = null

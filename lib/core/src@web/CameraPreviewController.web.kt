@@ -68,6 +68,11 @@ actual class CameraPreviewController {
 
     actual suspend fun start(startConfig: CameraStartConfig) {
         previewFpsRange = startConfig.previewFps
+        if (startConfig.physicalLensId != null) {
+            CameraLogger.warn(
+                "Physical lens selection is not supported on Web; ignoring ${startConfig.physicalLensId}"
+            )
+        }
 
         val constraints = startConfig.cameraId?.let { cameraId ->
             cameraConstraintsForDevice(

@@ -7,8 +7,10 @@ import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
 import android.os.Handler
 import android.os.Looper
+import android.util.SizeF
 import kotlinx.coroutines.runBlocking
 import types.CameraLens
+import types.CameraLensType
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertArrayEquals
@@ -24,6 +26,33 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowCameraCharacteristics
 import org.robolectric.shadows.ShadowCameraManager
+import java.util.IdentityHashMap
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
+
+/**
+ * Extends the Robolectric CameraCharacteristics shadow with the physical camera ID set, which
+ * [ShadowCameraCharacteristics] does not expose (the real getter reads native metadata).
+ */
+@Implements(CameraCharacteristics::class)
+class PhysicalCameraCharacteristicsShadow : ShadowCameraCharacteristics() {
+    @RealObject
+    @JvmField
+    var realCharacteristics: CameraCharacteristics? = null
+
+    @Implementation
+    fun getPhysicalCameraIds(): Set<String> =
+        realCharacteristics?.let { physicalIds[it] } ?: emptySet()
+
+    fun setPhysicalCameraIds(ids: Set<String>) {
+        realCharacteristics?.let { physicalIds[it] = ids }
+    }
+
+    companion object {
+        private val physicalIds = IdentityHashMap<CameraCharacteristics, Set<String>>()
+    }
+}
 
 /**
  * Fake-camera tests for the Android backend, at the Camera2 layer that CameraX sits on.
@@ -34,7 +63,7 @@ import org.robolectric.shadows.ShadowCameraManager
  * real hardware (run the app module on a device for that).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], shadows = [PhysicalCameraCharacteristicsShadow::class])
 class FakeCamera2DeviceTest {
 
     private fun cameraManager(): CameraManager =
@@ -44,15 +73,30 @@ class FakeCamera2DeviceTest {
     private fun shadowCameraManager(): ShadowCameraManager =
         Shadows.shadowOf(cameraManager())
 
-    /** Registers a fake camera device with the given facing and sensor orientation. */
-    private fun addFakeCamera(id: String, facing: Int, sensorOrientation: Int): CameraCharacteristics {
+    /** Registers a fake camera device with the given facing, orientation and extra characteristics. */
+    private fun addFakeCamera(
+        id: String,
+        facing: Int,
+        sensorOrientation: Int,
+        configure: PhysicalCameraCharacteristicsShadow.() -> Unit = {},
+    ): CameraCharacteristics {
         val characteristics = ShadowCameraCharacteristics.newCameraCharacteristics()
-        Shadow.extract<ShadowCameraCharacteristics>(characteristics).apply {
+        Shadow.extract<PhysicalCameraCharacteristicsShadow>(characteristics).apply {
             set(CameraCharacteristics.LENS_FACING, facing)
             set(CameraCharacteristics.SENSOR_ORIENTATION, sensorOrientation)
+            configure()
         }
         shadowCameraManager().addCamera(id, characteristics)
         return characteristics
+    }
+
+    private fun PhysicalCameraCharacteristicsShadow.setLensOptics(
+        focalLengthMm: Float,
+        sensorWidthMm: Float,
+        sensorHeightMm: Float,
+    ) {
+        set(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS, floatArrayOf(focalLengthMm))
+        set(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE, SizeF(sensorWidthMm, sensorHeightMm))
     }
 
     @Test
@@ -147,5 +191,38 @@ class FakeCamera2DeviceTest {
 
         shadowCameraManager().removeCamera("1")
         assertEquals(listOf("0"), enumerator.enumerate().map { it.id })
+    }
+
+    @Test
+    fun `logical camera exposes physical lenses classified by field of view`() = runBlocking {
+        addFakeCamera("0", CameraMetadata.LENS_FACING_BACK, sensorOrientation = 90) {
+            setPhysicalCameraIds(setOf("2", "3", "4"))
+        }
+        // Ultra-wide: diagonal FOV ~108 degrees.
+        addFakeCamera("2", CameraMetadata.LENS_FACING_BACK, sensorOrientation = 90) {
+            setLensOptics(focalLengthMm = 1.8f, sensorWidthMm = 4.0f, sensorHeightMm = 3.0f)
+        }
+        // Wide: diagonal FOV ~77 degrees.
+        addFakeCamera("3", CameraMetadata.LENS_FACING_BACK, sensorOrientation = 90) {
+            setLensOptics(focalLengthMm = 5.5f, sensorWidthMm = 7.0f, sensorHeightMm = 5.2f)
+        }
+        // Telephoto: diagonal FOV ~45 degrees.
+        addFakeCamera("4", CameraMetadata.LENS_FACING_BACK, sensorOrientation = 90) {
+            setLensOptics(focalLengthMm = 6.0f, sensorWidthMm = 4.0f, sensorHeightMm = 3.0f)
+        }
+
+        val cameras = CameraEnumerator(RuntimeEnvironment.getApplication()).enumerate()
+        val logical = cameras.first { it.id == "0" }
+
+        assertEquals(listOf("2", "3", "4"), logical.lenses.map { it.id })
+        assertEquals(
+            listOf(CameraLensType.ULTRA_WIDE, CameraLensType.WIDE, CameraLensType.TELEPHOTO),
+            logical.lenses.map { it.type },
+        )
+        assertEquals(
+            listOf("Ultra-wide lens (2)", "Wide lens (3)", "Telephoto lens (4)"),
+            logical.lenses.map { it.displayName },
+        )
+        assertTrue("single-lens cameras must not expose physical lenses", cameras.first { it.id == "2" }.lenses.isEmpty())
     }
 }

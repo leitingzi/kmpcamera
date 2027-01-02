@@ -20,7 +20,7 @@ A Kotlin Multiplatform camera library. Provides a unified API for camera functio
 | **Camera** | | | | |
 | Camera Enumeration | ✅ | ✅ | ✅ | ✅ |
 | Camera Switch | ✅| ✅| ✅| ✅|
-| Multi-Camera Lens | 📝| 📝| 📝| 📝|
+| Multi-Camera Lens | ✅ | ✅ | ❌ | ❌ |
 | **Preview** | | | | |
 | Camera Preview | ✅ | ✅ | ✅ | ✅ |
 | Resolution | ✅ | ✅ | ✅ | ✅ |
@@ -232,7 +232,39 @@ fun CameraDevicePicker() {
 }
 ```
 
-### 6. Camera Control
+### 6. Multi-Camera Lens
+
+On devices with several physical lenses, `CameraDeviceInfo.lenses` lists the physical lenses of
+each enumerated camera (ultra-wide, wide, telephoto). Pass `CameraLensInfo.id` to
+`CameraStartConfig.physicalLensId`, or call `CameraPreviewScope.setPhysicalLens(lens)` /
+`setCamera(device, lens)` to switch the preview to that physical lens. Selecting a physical lens
+is available on Android (Camera2 logical multi-camera on Android 9+) and iOS (constituent devices
+of virtual cameras); Desktop and Web return an empty `lenses` list and ignore `physicalLensId`.
+
+```kotlin
+@Composable
+fun MultiCameraLensPicker() {
+    val enumerator = rememberCameraEnumerator()
+    val scope = rememberCameraPreviewScope()
+    var cameras by remember { mutableStateOf(emptyList<CameraDeviceInfo>()) }
+
+    LaunchedEffect(enumerator) {
+        cameras = enumerator.enumerate()
+    }
+
+    CameraPreviewScreen(scope = scope, modifier = Modifier.fillMaxSize())
+
+    cameras.filter { it.lenses.isNotEmpty() }.forEach { camera ->
+        camera.lenses.forEach { lens ->
+            Button(onClick = { scope.setCamera(camera, lens) }) {
+                Text("${camera.displayName} · ${lens.displayName} (${lens.type})")
+            }
+        }
+    }
+}
+```
+
+### 7. Camera Control
 
 Use `rememberZoomController()` to control camera zoom. The usage method for the other controllers is the same.
 
@@ -278,7 +310,7 @@ fun CameraFocus() {
 }
 ```
 
-### 7. Capture
+### 8. Capture
 
 Use `rememberCaptureController()` to take photos. `CaptureStoragePolicy` controls whether captured photos stay in memory only (`CaptureStorageMode.MemoryOnly`) or are also saved to the device (`CaptureStorageMode.Device`).
 
@@ -339,7 +371,7 @@ fun HighResCapture() {
 }
 ```
 
-### 8. Frame Analysis
+### 9. Frame Analysis
 
 Use `rememberFrameAnalysisController()` to analyze preview frames. Each frame is converted to a grayscale luminance buffer (`CameraFrame`) and delivered to a `FrameAnalyzer`; `FrameAnalysisState` keeps frame count, measured FPS and brightness metadata in sync.
 
@@ -367,6 +399,7 @@ fun CameraAnalysis() {
 ## Notes
 
 - Enumeration: Android: Camera2 IDs + CameraX; iOS: `AVCaptureDevice.uniqueID`; Desktop: OpenCV indices; Web: `deviceId`, no labels before permission.
+- Multi-camera lens: Android exposes Camera2 physical camera IDs on logical multi-cameras (Android 9+, `physicalCameraId` applied to all CameraX use cases) and classifies lenses by diagonal field of view; iOS lists the constituent devices of virtual dual/triple cameras and opens the requested physical device; Desktop and Web return no lenses and ignore `physicalLensId`.
 - Focus/metering: Supported on Android & iOS (normalized 0–1); unavailable on Desktop & Web.
 - Desktop: JavaCV preview, digital zoom; torch limited to some backends; no EV compensation, partial exposure / WB temp support.
 - Manual focus: Unified 0 (near) – 1 (far); mapped per platform; no tap-to-focus on JVM/Web.

@@ -72,27 +72,7 @@ actual class CameraPreviewController {
     }
 
     actual suspend fun start(startConfig: CameraStartConfig) = withContext(Dispatchers.Default) {
-        val device = startConfig.cameraId?.let { cameraId ->
-            AVCaptureDevice.devicesWithMediaType(AVMediaTypeVideo)
-                .filterIsInstance<AVCaptureDevice>()
-                .firstOrNull { it.uniqueID == cameraId }
-                ?: throw IllegalStateException("Camera not found: $cameraId")
-        } ?: run {
-            val position = when (startConfig.lens) {
-                CameraLens.BACK -> AVCaptureDevicePositionBack
-                CameraLens.FRONT -> AVCaptureDevicePositionFront
-            }
-
-            val discovery = AVCaptureDeviceDiscoverySession.discoverySessionWithDeviceTypes(
-                deviceTypes = listOf(AVCaptureDeviceTypeBuiltInWideAngleCamera),
-                mediaType = AVMediaTypeVideo,
-                position = position,
-            )
-
-            discovery.devices.filterIsInstance<AVCaptureDevice>().firstOrNull()
-                ?: AVCaptureDevice.defaultDeviceWithMediaType(AVMediaTypeVideo)
-                ?: throw IllegalStateException("No camera device available")
-        }
+        val device = resolveDevice(startConfig)
 
         device.lockForConfiguration(null)
 
@@ -156,6 +136,70 @@ actual class CameraPreviewController {
         photoOutput.value = output
         movieOutput.value = movieOutput
         this.videoOutput.value = videoOutput
+    }
+
+    /**
+     * Resolves the capture device for [startConfig]. A [CameraStartConfig.physicalLensId]
+     * selects the matching constituent physical lens (or physical device) instead of the
+     * virtual/preset camera; otherwise the camera ID or facing selects the device.
+     */
+    private fun resolveDevice(startConfig: CameraStartConfig): AVCaptureDevice {
+        val videoDevices = AVCaptureDevice.devicesWithMediaType(AVMediaTypeVideo)
+            .filterIsInstance<AVCaptureDevice>()
+        val cameraDevice = startConfig.cameraId?.let { cameraId ->
+            videoDevices.firstOrNull { it.uniqueID == cameraId }
+                ?: throw IllegalStateException("Camera not found: $cameraId")
+        }
+
+        val physicalLensId = startConfig.physicalLensId
+        if (physicalLensId != null) {
+            val lensDevice = resolvePhysicalLensDevice(
+                videoDevices = videoDevices,
+                cameraDevice = cameraDevice,
+                physicalLensId = physicalLensId,
+            ) ?: throw IllegalStateException("Physical lens not found: $physicalLensId")
+            if (cameraDevice == null) {
+                val position = when (startConfig.lens) {
+                    CameraLens.BACK -> AVCaptureDevicePositionBack
+                    CameraLens.FRONT -> AVCaptureDevicePositionFront
+                }
+                if (lensDevice.position != position) {
+                    throw IllegalStateException("Physical lens not found: $physicalLensId")
+                }
+            }
+            return lensDevice
+        }
+
+        if (cameraDevice != null) return cameraDevice
+
+        val position = when (startConfig.lens) {
+            CameraLens.BACK -> AVCaptureDevicePositionBack
+            CameraLens.FRONT -> AVCaptureDevicePositionFront
+        }
+
+        val discovery = AVCaptureDeviceDiscoverySession.discoverySessionWithDeviceTypes(
+            deviceTypes = listOf(AVCaptureDeviceTypeBuiltInWideAngleCamera),
+            mediaType = AVMediaTypeVideo,
+            position = position,
+        )
+
+        return discovery.devices.filterIsInstance<AVCaptureDevice>().firstOrNull()
+            ?: AVCaptureDevice.defaultDeviceWithMediaType(AVMediaTypeVideo)
+            ?: throw IllegalStateException("No camera device available")
+    }
+
+    private fun resolvePhysicalLensDevice(
+        videoDevices: List<AVCaptureDevice>,
+        cameraDevice: AVCaptureDevice?,
+        physicalLensId: String,
+    ): AVCaptureDevice? {
+        if (cameraDevice != null) {
+            if (cameraDevice.uniqueID == physicalLensId) return cameraDevice
+            return cameraDevice.constituentDevices
+                .filterIsInstance<AVCaptureDevice>()
+                .firstOrNull { it.uniqueID == physicalLensId }
+        }
+        return videoDevices.firstOrNull { it.uniqueID == physicalLensId }
     }
 
     actual fun stop() {

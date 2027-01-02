@@ -11,6 +11,12 @@ data class CameraStartConfig(
      * instead of choosing one by [lens]; when null, [lens] determines the camera.
      */
     val cameraId: String? = null,
+    /**
+     * Physical lens ID from [CameraDeviceInfo.lenses]. When set, the selected camera outputs
+     * from this physical lens instead of its default sensor. Ignored on platforms without
+     * physical lens selection (Desktop, Web).
+     */
+    val physicalLensId: String? = null,
     /** Target aspect ratio of the preview viewport. Defaults to [PreviewAspectRatio.AUTO]. */
     val previewAspectRatio: PreviewAspectRatio = PreviewAspectRatio.DEFAULT,
     /** How the preview image is scaled into the viewport. Defaults to [PreviewScale.DEFAULT]. */
@@ -22,12 +28,21 @@ data class CameraStartConfig(
         checkPreviewFps()
         checkPreviewResolution()
         checkCameraId()
+        checkPhysicalLensId()
     }
 
     private fun checkCameraId() {
         if (cameraId != null) {
             require(cameraId.isNotBlank()) {
                 "cameraId must not be blank"
+            }
+        }
+    }
+
+    private fun checkPhysicalLensId() {
+        if (physicalLensId != null) {
+            require(physicalLensId.isNotBlank()) {
+                "physicalLensId must not be blank"
             }
         }
     }
