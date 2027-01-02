@@ -2,8 +2,11 @@ product:
   type: kmp/lib
   platforms: [ android, iosArm64, iosSimulatorArm64, jvm, wasmJs, js ]
 
+description: Video recording with optional microphone audio (RecordController, rememberRecordController).
+
 apply:
   - //mirrors.module-template.yaml
+  - //publishing.module-template.yaml
 
 dependencies:
   - //lib/core
@@ -31,4 +34,6 @@ dependencies@wasmJs:
   - $libs.kotlinx.browser
 
 settings:
+  publishing:
+    artifactId: kmpcamera-record
   compose: enabled

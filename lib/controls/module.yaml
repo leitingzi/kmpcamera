@@ -2,8 +2,11 @@ product:
   type: kmp/lib
   platforms: [ android, iosArm64, iosSimulatorArm64, jvm, wasmJs, js ]
 
+description: Camera controls (zoom, torch, flash, focus/metering and exposure).
+
 apply:
   - //mirrors.module-template.yaml
+  - //publishing.module-template.yaml
 
 dependencies:
   - //lib/core
@@ -22,4 +25,6 @@ dependencies@android:
   - $libs.guava
 
 settings:
+  publishing:
+    artifactId: kmpcamera-controls
   compose: enabled

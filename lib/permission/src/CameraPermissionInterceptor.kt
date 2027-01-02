@@ -29,7 +29,10 @@ fun CameraPermissionInterceptor(
     modifier: Modifier = Modifier,
     content: @Composable (CameraPermissionState) -> Unit,
 ) {
-    PermissionInterceptor(permissions = listOf(Permission.Camera), modifier = modifier) { state ->
+    PermissionInterceptor(
+        permissions = listOf(Permission.Camera),
+        modifier = modifier
+    ) { state ->
         content(state.state.toCameraPermissionState())
     }
 }

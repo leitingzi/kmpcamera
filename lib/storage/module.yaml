@@ -2,8 +2,11 @@ product:
   type: kmp/lib
   platforms: [ android, iosArm64, iosSimulatorArm64, jvm, wasmJs, js ]
 
+description: Save captured photos and persist camera settings.
+
 apply:
   - //mirrors.module-template.yaml
+  - //publishing.module-template.yaml
 
 dependencies:
   - $compose.runtime
@@ -20,4 +23,6 @@ dependencies@wasmJs:
   - $libs.kotlinx.browser
 
 settings:
+  publishing:
+    artifactId: kmpcamera-storage
   compose: enabled

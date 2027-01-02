@@ -2,8 +2,15 @@ product:
   type: kmp/lib
   platforms: [ android, iosArm64, iosSimulatorArm64, jvm, wasmJs, js ]
 
+description: Internal cross-platform logging.
+
 apply:
   - //mirrors.module-template.yaml
+  - //publishing.module-template.yaml
 
 dependencies:
   - $libs.kotlinx.coroutines.core
+
+settings:
+  publishing:
+    artifactId: kmpcamera-logger

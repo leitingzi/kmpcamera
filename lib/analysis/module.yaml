@@ -2,8 +2,11 @@ product:
   type: kmp/lib
   platforms: [ android, iosArm64, iosSimulatorArm64, jvm, wasmJs, js ]
 
+description: Preview frame analysis (grayscale and raw RGBA frames, multiple analyzers, FPS, brightness).
+
 apply:
   - //mirrors.module-template.yaml
+  - //publishing.module-template.yaml
 
 dependencies:
   - //lib/core
@@ -22,4 +25,6 @@ dependencies@wasmJs:
   - $libs.kotlinx.browser
 
 settings:
+  publishing:
+    artifactId: kmpcamera-analysis
   compose: enabled

@@ -171,8 +171,8 @@ actual class CameraPreviewController {
 
         val input = AVCaptureDeviceInput(device, error = null)
         val output = AVCapturePhotoOutput()
-        val movieOutput = AVCaptureMovieFileOutput()
-        val videoOutput = AVCaptureVideoDataOutput().apply {
+        val movieFileOutput = AVCaptureMovieFileOutput()
+        val videoDataOutput = AVCaptureVideoDataOutput().apply {
             alwaysDiscardsLateVideoFrames = true
             videoSettings = mapOf<Any?, Any?>(
                 kCVPixelBufferPixelFormatTypeKey to kCVPixelFormatType_32BGRA
@@ -190,12 +190,12 @@ actual class CameraPreviewController {
                 addOutput(output)
             }
 
-            if (canAddOutput(movieOutput)) {
-                addOutput(movieOutput)
+            if (canAddOutput(movieFileOutput)) {
+                addOutput(movieFileOutput)
             }
 
-            if (canAddOutput(videoOutput)) {
-                addOutput(videoOutput)
+            if (canAddOutput(videoDataOutput)) {
+                addOutput(videoDataOutput)
             }
 
             // Pick the supported capture preset closest to the requested resolution and aspect
@@ -219,8 +219,8 @@ actual class CameraPreviewController {
         sessions.value = session
         devices.value = device
         photoOutput.value = output
-        movieOutput.value = movieOutput
-        this.videoOutput.value = videoOutput
+        movieOutput.value = movieFileOutput
+        videoOutput.value = videoDataOutput
     }
 
     /**

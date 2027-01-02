@@ -6,6 +6,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,7 +18,6 @@ import platform.AVFoundation.AVCaptureInputPort
 import platform.AVFoundation.AVCaptureMovieFileOutput
 import platform.AVFoundation.AVMediaTypeVideo
 import platform.CoreMedia.CMTimeGetSeconds
-import platform.CoreMedia.CMVideoFormatDescription
 import platform.CoreMedia.CMVideoFormatDescriptionGetDimensions
 import platform.Foundation.NSData
 import platform.Foundation.NSDate
@@ -25,6 +25,7 @@ import platform.Foundation.NSError
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
+import platform.Foundation.dataWithContentsOfFile
 import platform.Foundation.timeIntervalSince1970
 import platform.darwin.NSObject
 import platform.darwin.dispatch_async
@@ -232,8 +233,8 @@ internal actual class PlatformRecordController internal constructor() {
 
         val video = if (errorMessage == null && url != null && output != null) {
             try {
-                val bytes = NSData.dataWithContentsOfURL(url)?.toByteArray()
-                if (bytes.isNullOrEmpty()) {
+                val bytes = url.path?.let { NSData.dataWithContentsOfFile(it) }?.toByteArray()
+                if (bytes == null || bytes.isEmpty()) {
                     null
                 } else {
                     val size = videoSize(output)
@@ -289,9 +290,9 @@ internal actual class PlatformRecordController internal constructor() {
     private fun videoSize(output: AVCaptureMovieFileOutput): Pair<Int, Int> {
         val connection = output.connectionWithMediaType(AVMediaTypeVideo) ?: return 0 to 0
         val port = connection.inputPorts.filterIsInstance<AVCaptureInputPort>().firstOrNull()
-        val description = port?.format as? CMVideoFormatDescription ?: return 0 to 0
+        val description = port?.formatDescription ?: return 0 to 0
         val dimensions = CMVideoFormatDescriptionGetDimensions(description)
-        return dimensions.width.toInt() to dimensions.height.toInt()
+        return dimensions.useContents { width.toInt() to height.toInt() }
     }
 }
 

@@ -2,8 +2,11 @@ product:
   type: kmp/lib
   platforms: [ android, iosArm64, iosSimulatorArm64, jvm, wasmJs, js ]
   
+description: Multi-permission handling (Permission, PermissionInterceptor, CameraPermissionInterceptor).
+
 apply:
   - //mirrors.module-template.yaml
+  - //publishing.module-template.yaml
 
 dependencies:
   - //lib/logger
@@ -14,4 +17,6 @@ dependencies@android:
   - $libs.androidx.activity.compose
 
 settings:
+  publishing:
+    artifactId: kmpcamera-permission
   compose: enabled

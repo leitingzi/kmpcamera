@@ -246,12 +246,18 @@ private class IosVideoStorage : VideoStorage {
             val options = PHAssetResourceRequestOptions().apply {
                 networkAccessAllowed = true
             }
-            PHAssetResourceManager.defaultManager().writeDataForAssetResource(
+            val buffer = NSMutableData()
+            PHAssetResourceManager.defaultManager().requestDataForAssetResource(
                 resource,
                 options,
-            ) { data, _ ->
-                if (!continuation.isActive) return@writeDataForAssetResource
-                continuation.resume(data)
+                { data -> data?.let { buffer.appendData(it) } },
+            ) { error ->
+                if (!continuation.isActive) return@requestDataForAssetResource
+                if (error != null) {
+                    continuation.resume(null)
+                } else {
+                    continuation.resume(buffer)
+                }
             }
         }
 

@@ -26,6 +26,7 @@ import platform.CoreVideo.CVPixelBufferLockBaseAddress
 import platform.CoreVideo.CVPixelBufferUnlockBaseAddress
 import platform.CoreVideo.kCVPixelBufferLock_ReadOnly
 import platform.Foundation.NSDate
+import platform.Foundation.timeIntervalSince1970
 import platform.darwin.NSObject
 import platform.darwin.dispatch_queue_create
 import kotlin.math.min

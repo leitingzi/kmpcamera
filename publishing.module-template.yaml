@@ -1,0 +1,30 @@
+# Shared Maven publication configuration for publishable library modules.
+# Apply from lib/*/module.yaml via `apply: - //publishing.module-template.yaml`.
+# lib/test intentionally does not apply this template and is never published.
+
+repositories:
+  # Local Maven repository for trying the library out in other projects on this machine:
+  #   kotlin publish mavenLocal
+  - url: mavenLocal
+    publish: true
+
+settings:
+  publishing:
+    enabled: true
+    group: io.github.leitingzi
+    # artifactId is configured per module as `kmpcamera-<module name>`
+    version: 0.0.1
+    mavenCentral:
+      enabled: true
+      # Notify klibs.io after a successful Central release for faster indexing
+      notifyKlibsIo: true
+    signArtifacts: true
+    publishSources: true
+    pom:
+      url: https://github.com/leitingzi/kmpcamera
+      scm: https://github.com/leitingzi/kmpcamera.git
+      developers:
+        - name: leitingzi
+      licenses:
+        - name: Apache-2.0
+          url: https://www.apache.org/licenses/LICENSE-2.0.txt

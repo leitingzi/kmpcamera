@@ -2,8 +2,11 @@ product:
   type: kmp/lib
   platforms: [ android, iosArm64, iosSimulatorArm64, jvm, wasmJs, js ]
 
+description: Photo capture (standard / high-resolution) with memory / device storage policy.
+
 apply:
   - //mirrors.module-template.yaml
+  - //publishing.module-template.yaml
 
 dependencies:
   - //lib/core
@@ -19,4 +22,6 @@ dependencies@android:
   - $libs.androidx.camera.core
 
 settings:
+  publishing:
+    artifactId: kmpcamera-capture
   compose: enabled
