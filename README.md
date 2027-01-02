@@ -87,7 +87,7 @@ kmpcamera-all = [
 #### Module Description
 
 1. **core**: Unified camera API and platform preview engines (`CameraPreviewScreen`, `CameraPreviewController`, `CameraEnumerator`).
-2. **permission**: Camera permission handling (`CameraPermissionInterceptor`).
+2. **permission**: Multi-permission handling (`Permission`, `PermissionInterceptor`, `CameraPermissionInterceptor`).
 3. **controls**: Camera controls: zoom, torch, flash, focus/metering and exposure.
 4. **capture**: Photo capture (standard / high-resolution) with memory / device storage policy.
 5. **record**: Video recording with optional microphone audio (`RecordController`, `rememberRecordController`).
@@ -178,6 +178,35 @@ fun CameraScreen() {
     )
 }
 ```
+
+`PermissionInterceptor` uses the same interceptor style with a `Permission` enum, and accepts a
+list of permissions that are requested at once:
+
+```kotlin
+@Composable
+fun CameraScreen() {
+    PermissionInterceptor(
+        permissions = listOf(Permission.Camera, Permission.Microphone),
+        checkingContent = { Text("Checking permissions...") },
+        deniedContent = { Text("Permissions denied.") },
+        unSupportedContent = { Text("Permission not supported.") },
+        grantedContent = { CameraPreviewScreen() },
+    )
+}
+```
+
+Available values: `Camera`, `Microphone`, `PhotoLibrary`, `Location`, `Notifications`. A permission
+with no runtime equivalent on the current platform is reported as `PermissionStatus.Unsupported`
+and does not block the other requests. Use the state overload to inspect individual results:
+
+```kotlin
+PermissionInterceptor(permissions = listOf(Permission.Camera, Permission.Microphone)) { state ->
+    Text("${state.state}, denied=${state.denied}, unsupported=${state.unsupported}")
+}
+```
+
+`rememberPermissionsState(permissions)` exposes the same `PermissionsState` when no
+interceptor layout is needed.
 
 ### 4. Preview Appearance
 
