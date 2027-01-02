@@ -43,7 +43,7 @@ A Kotlin Multiplatform camera library. Provides a unified API for camera functio
 | Capture | ✅ | ✅ | ✅ | ✅ |
 | High-res Capture | ✅ | ✅ | 🟡 | 🟡 |
 | Video Recording | ✅ | ✅ | ✅ | ✅ |
-| Audio Recording | 📝 | 📝 | 📝 | 📝 |
+| Audio Recording | ✅ | ✅ | ✅ | ✅ |
 | Frame Analysis | ✅ | ✅ | ✅ | 🟡 |
 | Raw Frame Access | ✅ | ✅ | ✅ | 🟡 |
 | Storage | ✅ | ✅ | ✅ | 🟡 |
@@ -90,7 +90,7 @@ kmpcamera-all = [
 2. **permission**: Camera permission handling (`CameraPermissionInterceptor`).
 3. **controls**: Camera controls: zoom, torch, flash, focus/metering and exposure.
 4. **capture**: Photo capture (standard / high-resolution) with memory / device storage policy.
-5. **record**: Video recording (planned).
+5. **record**: Video recording with optional microphone audio (`RecordController`, `rememberRecordController`).
 6. **storage**: Save captured photos and persist camera settings.
 7. **analysis**: Preview frame analysis (grayscale and raw RGBA frames, multiple analyzers, FPS, brightness).
 8. **logger**: Internal cross-platform logging.
@@ -143,15 +143,21 @@ Android (`AndroidManifest.xml`):
 
 ```xml
 <uses-permission android:name="android.permission.CAMERA" />
+<uses-permission android:name="android.permission.RECORD_AUDIO" />
 <uses-feature android:name="android.hardware.camera" android:required="false" />
 <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+<uses-feature android:name="android.hardware.microphone" android:required="false" />
 ```
+
+`RECORD_AUDIO` is a dangerous permission: request it at runtime before recording with audio. If it is not granted, recordings fall back to video-only (`RecordState.isRecordingAudio` stays `false`).
 
 iOS (`Info.plist`):
 
 ```xml
 <key>NSCameraUsageDescription</key>
 <string>The app requires access to the camera for functions such as taking photos and recording.</string>
+<key>NSMicrophoneUsageDescription</key>
+<string>The app requires access to the microphone to record audio with videos.</string>
 <key>NSPhotoLibraryAddUsageDescription</key>
 <string>Allows saving captured photos to your photo library.</string>
 ```
@@ -448,6 +454,53 @@ fun CameraAnalysis() {
 }
 ```
 
+### 10. Video Recording (with optional audio)
+
+Use `rememberRecordController()` to record videos from the bound preview session. Set `audioEnabled` or call `recordController.setAudioEnabled(...)` / `recordController.toggleAudio()` to include microphone audio. The setting is applied when the next recording starts; toggling during an active recording affects the following one. `RecordState.isAudioSupported` reports whether the platform/device can capture audio, `isAudioEnabled` is the current switch, and `isRecordingAudio` is true only while the running recording actually contains audio. If the microphone is missing, microphone permission is denied, or the browser rejects audio capture, recording falls back to video-only.
+
+```kotlin
+@Composable
+fun CameraRecord() {
+    val scope = rememberCameraPreviewScope(startConfig = CameraStartConfig(lens = CameraLens.BACK))
+    val recordController = rememberRecordController(
+        previewController = scope.controller,
+        audioEnabled = false,
+    )
+    val recordState = rememberRecordState(recordController)
+
+    CameraPreviewScreen(scope = scope, modifier = Modifier.fillMaxSize())
+
+    Switch(
+        checked = recordState.isAudioEnabled,
+        onCheckedChange = recordController::setAudioEnabled,
+        enabled = recordState.isAudioSupported,
+    )
+    Button(
+        onClick = { recordController.startRecording() },
+        enabled = recordState.isAvailable && !recordState.isRecording,
+    ) {
+        Text("Record")
+    }
+    Button(
+        onClick = { recordController.stopRecording() },
+        enabled = recordState.isRecording,
+    ) {
+        Text("Stop")
+    }
+
+    recordState.lastVideo?.let { video ->
+        Text("Saved ${video.width}x${video.height}, ${video.durationMs} ms, audio=${recordState.isRecordingAudio}")
+    }
+}
+```
+
+Platform notes:
+
+- **Android**: CameraX `PendingRecording.withAudioEnabled()`, muxed into the MP4 output. Requires the `RECORD_AUDIO` manifest permission and runtime grant.
+- **iOS**: `AVCaptureMovieFileOutput` with an `AVCaptureDeviceInput` microphone added to the `AVCaptureSession`. Requires `NSMicrophoneUsageDescription` and microphone authorization.
+- **Desktop (JVM)**: JavaSound `TargetDataLine` captures 16-bit mono PCM and feeds AAC audio to `FFmpegFrameRecorder` alongside the video. No extra permissions are needed; a missing or busy microphone falls back to video-only.
+- **Web**: `navigator.mediaDevices.getUserMedia({ audio: true })` captures the microphone track, which is merged into the canvas stream passed to `MediaRecorder`. The browser prompts for microphone permission; use HTTPS or localhost.
+
 ## Notes
 
 - Enumeration: Android: Camera2 IDs + CameraX; iOS: `AVCaptureDevice.uniqueID`; Desktop: OpenCV indices; Web: `deviceId`, no labels before permission.
@@ -462,6 +515,7 @@ fun CameraAnalysis() {
 - Frame analysis: Android `ImageAnalysis`, iOS video output, Desktop reuse preview, Web canvas sampling. Multiple luminance analyzers can be registered with `addAnalyzer` / `removeAnalyzer`; each analyzer call is isolated.
 - Raw frame access: Android CameraX `ImageAnalysis` RGBA_8888 output, iOS BGRA pixel buffer converted to packed RGBA, Desktop `BufferedImage` converted to packed RGBA, Web canvas `ImageData` (partial: sampled ≤15 fps and downscaled to ≤480px). Raw frames are emitted at the analysis stream resolution.
 - High-res capture: Request platform’s largest photo, raise JPEG quality; Desktop scales preview + analysis together.
+- Audio recording: Android CameraX `withAudioEnabled` (`RECORD_AUDIO` runtime permission), iOS `AVCaptureMovieFileOutput` + microphone input (`NSMicrophoneUsageDescription`), Desktop JavaSound PCM encoded as AAC in MP4, Web `getUserMedia` audio track merged into `MediaRecorder`. The switch applies to the next recording; a missing microphone or denied permission falls back to video-only and leaves `RecordState.isRecordingAudio` false.
 
 ## Web Camera Test Steps (Edge Remote Debugging)
 

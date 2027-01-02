@@ -8,12 +8,21 @@ package type
  * `null` while no recording is running; combine it with [isRecording] to show an elapsed
  * time indicator. [lastVideo] keeps the most recent successfully recorded video in memory
  * until it is replaced or the controller is released.
+ *
+ * [isAudioSupported] reports whether the bound platform/device can capture microphone audio
+ * alongside video. [isAudioEnabled] is the audio recording preference applied when a recording
+ * starts; changing it while a recording is running affects the next recording.
+ * [isRecordingAudio] is true only while the current recording actually includes an audio track
+ * (for example, it stays false when microphone permission was not granted).
  */
 data class RecordState(
     val isAvailable: Boolean = false,
     val isRecording: Boolean = false,
     val recordingStartTimeMs: Long? = null,
     val lastVideo: RecordedVideo? = null,
+    val isAudioSupported: Boolean = false,
+    val isAudioEnabled: Boolean = false,
+    val isRecordingAudio: Boolean = false,
 ) {
     companion object {
         val Unavailable = RecordState()

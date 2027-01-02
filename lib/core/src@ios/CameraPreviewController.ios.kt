@@ -7,6 +7,8 @@ import platform.AVFoundation.*
 import platform.CoreMedia.CMTimeMake
 import platform.CoreVideo.kCVPixelBufferPixelFormatTypeKey
 import platform.CoreVideo.kCVPixelFormatType_32BGRA
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
 import types.CameraLens
 import types.CameraStartConfig
 import types.PreviewAspectRatio
@@ -44,10 +46,92 @@ actual class CameraPreviewController {
 
     private var currentSession: AVCaptureSession? = null
     private var previewSessionPreset: AVCaptureSessionPreset? = null
+    private var audioInput: AVCaptureDeviceInput? = null
+    private var audioInputRequested: Boolean = false
+    private var audioAccessRequested: Boolean = false
 
     /** Records the preview mirror setting so capture/record modules can follow it. */
     fun setMirrorPreview(mirrored: Boolean) {
         mirrorPreview.value = mirrored
+    }
+
+    /** Whether a microphone capture device is available for audio recording. */
+    fun isAudioCaptureSupported(): Boolean =
+        AVCaptureDevice.defaultDeviceWithMediaType(AVMediaTypeAudio) != null
+
+    /**
+     * Adds or removes the microphone input on the active capture session. Returns true when
+     * the session currently has a microphone input; false when no session is running, no
+     * microphone is available, microphone access is denied or the permission request is
+     * still pending (the request is started automatically when needed).
+     */
+    fun setAudioInputEnabled(enabled: Boolean): Boolean {
+        audioInputRequested = enabled
+        val session = currentSession ?: return false
+        if (!enabled) return removeAudioInput(session)
+
+        val status = AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeAudio)
+        return when (status) {
+            AVAuthorizationStatusAuthorized -> addAudioInput(session)
+            AVAuthorizationStatusDenied, AVAuthorizationStatusRestricted -> {
+                removeAudioInput(session)
+                CameraLogger.warn("Audio recording permission denied or restricted")
+                false
+            }
+            AVAuthorizationStatusNotDetermined -> {
+                requestAudioAccess(session)
+                false
+            }
+            else -> false
+        }
+    }
+
+    private fun requestAudioAccess(session: AVCaptureSession) {
+        if (audioAccessRequested) return
+        audioAccessRequested = true
+        CameraLogger.info("Requesting microphone permission")
+        AVCaptureDevice.requestAccessForMediaType(AVMediaTypeAudio) { granted ->
+            dispatch_async(dispatch_get_main_queue()) {
+                audioAccessRequested = false
+                if (granted && audioInputRequested && currentSession === session) {
+                    addAudioInput(session)
+                }
+            }
+        }
+    }
+
+    private fun addAudioInput(session: AVCaptureSession): Boolean {
+        if (audioInput != null) return true
+        val device = AVCaptureDevice.defaultDeviceWithMediaType(AVMediaTypeAudio)
+        if (device == null) {
+            CameraLogger.warn("Audio recording unavailable: no microphone device")
+            return false
+        }
+        val input: AVCaptureDeviceInput = AVCaptureDeviceInput(device, error = null)
+        session.beginConfiguration()
+        try {
+            if (!session.canAddInput(input)) {
+                CameraLogger.warn("Audio recording unavailable: capture session rejected microphone input")
+                return false
+            }
+            session.addInput(input)
+            audioInput = input
+            return true
+        } finally {
+            session.commitConfiguration()
+        }
+    }
+
+    private fun removeAudioInput(session: AVCaptureSession): Boolean {
+        val input = audioInput ?: return true
+        session.beginConfiguration()
+        try {
+            session.removeInput(input)
+            audioInput = null
+        } finally {
+            session.commitConfiguration()
+        }
+        return true
     }
 
     /**
@@ -131,6 +215,7 @@ actual class CameraPreviewController {
         }
 
         currentSession = session
+        audioInput = null
         sessions.value = session
         devices.value = device
         photoOutput.value = output
@@ -206,6 +291,7 @@ actual class CameraPreviewController {
         val session = currentSession ?: return
         currentSession = null
         previewSessionPreset = null
+        audioInput = null
         sessions.value = null
         devices.value = null
         photoOutput.value = null

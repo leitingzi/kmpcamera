@@ -41,12 +41,20 @@ internal actual class PlatformRecordController internal constructor() {
 
     private var movieOutput: AVCaptureMovieFileOutput? = null
     private var mirrorPreviewState: Boolean = false
+    private var previewController: CameraPreviewController? = null
     private var callback: VideoRecordCallback? = null
     private var pendingDelegate: MovieRecordingDelegate? = null
     private var pendingOutputUrl: NSURL? = null
+    private var audioEnabled = false
+    private var audioSupported = false
 
     /** Binds to the movie file output attached to the preview session. */
-    fun attach(output: AVCaptureMovieFileOutput?, mirrorPreview: Boolean) {
+    fun attach(
+        previewController: CameraPreviewController,
+        output: AVCaptureMovieFileOutput?,
+        mirrorPreview: Boolean,
+    ) {
+        this.previewController = previewController
         mirrorPreviewState = mirrorPreview
         if (this.movieOutput === output) {
             applyMirror(output, mirrorPreview)
@@ -55,15 +63,48 @@ internal actual class PlatformRecordController internal constructor() {
 
         this.movieOutput = output
         applyMirror(output, mirrorPreview)
+        audioSupported = output != null && previewController.isAudioCaptureSupported()
+        if (output != null) {
+            if (audioEnabled && audioSupported) {
+                if (!previewController.setAudioInputEnabled(true)) {
+                    CameraLogger.info("Audio input not ready; microphone permission may be pending")
+                }
+            } else {
+                previewController.setAudioInputEnabled(false)
+            }
+        }
         state.value = state.value.copy(
             isAvailable = output != null,
             isRecording = output != null && state.value.isRecording,
+            isAudioSupported = audioSupported,
+            isAudioEnabled = audioEnabled && audioSupported,
+            isRecordingAudio = if (output == null) false else state.value.isRecordingAudio,
         )
 
         if (output == null) {
             CameraLogger.warn("Record unavailable: no bound camera")
         } else {
             CameraLogger.info("Record controller attached")
+        }
+    }
+
+    actual fun setAudioEnabled(enabled: Boolean) {
+        audioEnabled = enabled
+        val supported = audioSupported
+        state.value = state.value.copy(isAudioEnabled = enabled && supported)
+        if (enabled && !supported) {
+            if (state.value.isAvailable) {
+                CameraLogger.warn("Audio recording unavailable on this device")
+            }
+            return
+        }
+        if (state.value.isRecording) {
+            CameraLogger.info("Audio recording setting will apply to the next recording")
+            return
+        }
+        val preview = previewController ?: return
+        if (!preview.setAudioInputEnabled(enabled && supported) && enabled && supported) {
+            CameraLogger.info("Audio input not ready; recordings will be video-only until available")
         }
     }
 
@@ -96,10 +137,23 @@ internal actual class PlatformRecordController internal constructor() {
 
         applyMirror(output, mirrorPreviewState)
 
+        val wantsAudio = audioEnabled && current.isAudioSupported
+        val preview = previewController
+        val audioReady = if (wantsAudio) {
+            val enabled = preview?.setAudioInputEnabled(true) == true
+            if (!enabled) {
+                CameraLogger.warn("Recording without audio: microphone unavailable or permission denied")
+            }
+            enabled
+        } else {
+            preview?.setAudioInputEnabled(false)
+            false
+        }
+
         val path = "${NSTemporaryDirectory()}kmpcamera_record_${currentTimeMillis()}.mp4"
         val url = NSURL.fileURLWithPath(path)
 
-        CameraLogger.info("Starting video recording")
+        CameraLogger.info("Starting video recording${if (audioReady) " with audio" else ""}")
         lateinit var delegate: MovieRecordingDelegate
         delegate = MovieRecordingDelegate { url, errorMessage ->
             dispatch_async(dispatch_get_main_queue()) {
@@ -115,6 +169,7 @@ internal actual class PlatformRecordController internal constructor() {
         state.value = state.value.copy(
             isRecording = true,
             recordingStartTimeMs = currentTimeMillis(),
+            isRecordingAudio = audioReady,
         )
         try {
             output.startRecordingToOutputFileURL(url, recordingDelegate = delegate)
@@ -122,7 +177,11 @@ internal actual class PlatformRecordController internal constructor() {
             CameraLogger.error("Failed to start recording: ${throwable.message}", throwable)
             pendingDelegate = null
             pendingOutputUrl = null
-            state.value = state.value.copy(isRecording = false, recordingStartTimeMs = null)
+            state.value = state.value.copy(
+                isRecording = false,
+                recordingStartTimeMs = null,
+                isRecordingAudio = false,
+            )
         }
     }
 
@@ -148,10 +207,14 @@ internal actual class PlatformRecordController internal constructor() {
                 output.stopRecording()
             }
         }
+        previewController?.setAudioInputEnabled(false)
+        previewController = null
         movieOutput = null
         callback = null
         pendingDelegate = null
         pendingOutputUrl = null
+        audioEnabled = false
+        audioSupported = false
         state.value = RecordState()
     }
 
@@ -201,8 +264,11 @@ internal actual class PlatformRecordController internal constructor() {
         state.value = state.value.copy(
             isRecording = false,
             recordingStartTimeMs = null,
+            isRecordingAudio = false,
             lastVideo = video ?: state.value.lastVideo,
         )
+        // A preference changed during recording is applied now that the file is finalized.
+        previewController?.setAudioInputEnabled(audioEnabled && audioSupported)
         if (video != null) {
             CameraLogger.info(
                 "Video recorded: ${video.width}x${video.height}, ${video.durationMs} ms, ${video.sizeBytes} bytes"
@@ -276,7 +342,7 @@ internal actual fun rememberPlatformRecordController(
         combine(previewController.movieOutput, previewController.mirrorPreview) { output, mirror ->
             output to mirror
         }.collect { (output, mirror) ->
-            controller.attach(output, mirror)
+            controller.attach(previewController, output, mirror)
         }
     }
 

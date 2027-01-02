@@ -1264,12 +1264,28 @@ private fun CaptureFeaturePage(
     FeatureSection("Video recording") {
         FeatureRow("Available", record.isAvailable.toString())
         FeatureRow("Recording", record.isRecording.toString())
+        FeatureRow("Audio supported", record.isAudioSupported.toString())
+        FeatureRow("Audio enabled", record.isAudioEnabled.toString())
+        FeatureRow("Recording audio", record.isRecordingAudio.toString())
         FeatureRow(
             "Last video",
             record.lastVideo
                 ?.let { "${it.width}x${it.height}, ${it.durationMs} ms, ${it.sizeBytes} B" }
                 ?: "N/A",
         )
+        FeatureSwitchRow(
+            label = "Record audio",
+            checked = record.isAudioEnabled,
+            onCheckedChange = session.recordController::setAudioEnabled,
+            enabled = record.isAudioSupported,
+        )
+        if (record.isRecording) {
+            Text(
+                text = "Audio changes apply to the next recording.",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.6f),
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),

@@ -1,5 +1,6 @@
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -25,7 +26,9 @@ import type.VideoSaveState
  * the camera is stopped, and [startRecording] is a no-op in that case or while a recording is
  * already running. Finished recordings are kept in memory ([RecordState.lastVideo]) and
  * forwarded to the registered [VideoRecordCallback]. Recorded videos are mirrored to match the
- * preview's mirror setting (where the platform allows it). Depending on the
+ * preview's mirror setting (where the platform allows it). Microphone audio can be recorded
+ * alongside the video by enabling [setAudioEnabled]; the setting is applied when the next
+ * recording starts. Depending on the
  * [RecordStoragePolicy] set on [rememberRecordController], videos are additionally persisted
  * through lib/storage's [VideoStorage], with progress exposed via [videoSaveState].
  */
@@ -48,6 +51,15 @@ class RecordController internal constructor(
     /** Stops the running recording; the result is delivered once finalization completes. */
     fun stopRecording() {
         platform.stopRecording()
+    }
+
+    /**
+     * Enables or disables microphone audio for recordings. The change is applied when the next
+     * recording starts; an in-progress recording keeps the audio state it started with.
+     * Enabling audio is a no-op when [RecordState.isAudioSupported] is false.
+     */
+    fun setAudioEnabled(enabled: Boolean) {
+        platform.setAudioEnabled(enabled)
     }
 
     /** Registers the callback invoked after each successful recording. */
@@ -102,6 +114,8 @@ class RecordController internal constructor(
  * [storagePolicy] selects whether recorded videos stay in memory only or are also persisted
  * through the storage module ([VideoStorage]). [videoStorage] overrides the platform storage
  * used for persistence; by default the platform storage from lib/storage is used.
+ * [audioEnabled] selects whether microphone audio is recorded with the video; use
+ * [RecordController.setAudioEnabled] to change it at runtime.
  */
 @Composable
 fun rememberRecordController(
@@ -109,6 +123,7 @@ fun rememberRecordController(
     callback: VideoRecordCallback? = null,
     storagePolicy: RecordStoragePolicy = RecordStoragePolicy(),
     videoStorage: VideoStorage? = null,
+    audioEnabled: Boolean = false,
 ): RecordController {
     val platformController = rememberPlatformRecordController(previewController)
     val defaultVideoStorage = rememberVideoStorage()
@@ -119,6 +134,10 @@ fun rememberRecordController(
     }
     val latestCallback = rememberUpdatedState(callback)
     val latestPolicy = rememberUpdatedState(storagePolicy)
+
+    LaunchedEffect(controller, audioEnabled) {
+        controller.setAudioEnabled(audioEnabled)
+    }
 
     DisposableEffect(controller) {
         val bridge = VideoRecordCallback { video ->
@@ -140,6 +159,13 @@ fun rememberRecordController(
     return controller
 }
 
+/** Switches audio recording on or off for upcoming recordings when audio is supported. */
+fun RecordController.toggleAudio() {
+    val current = state.value
+    if (!current.isAudioSupported) return
+    setAudioEnabled(!current.isAudioEnabled)
+}
+
 /** Observes the record state from a composition. */
 @Composable
 fun rememberRecordState(controller: RecordController): RecordState {
@@ -154,6 +180,8 @@ internal expect class PlatformRecordController {
     fun startRecording()
 
     fun stopRecording()
+
+    fun setAudioEnabled(enabled: Boolean)
 
     fun setCallback(callback: VideoRecordCallback?)
 
